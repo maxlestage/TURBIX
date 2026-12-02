@@ -242,6 +242,52 @@ impl Builder {
         self
     }
 
+    /// Une partie d'ellipsoïde : l'azimut `around` (radians, 0 = `+x`, autour de `y`) et
+    /// l'angle depuis le pôle nord `down` (0 = en haut). `thick` > 0 ferme la calotte en
+    /// coque d'épaisseur `thick` (une visière, une mentonnière).
+    #[allow(clippy::too_many_arguments)]
+    pub fn patch(
+        &mut self,
+        c: Vector3,
+        r: f32,
+        scale: Vector3,
+        around: (f32, f32),
+        down: (f32, f32),
+        thick: f32,
+        segments: u32,
+    ) -> &mut Self {
+        let (na, nd) = (segments, (segments / 2).max(4));
+        for (layer, radius) in [(0, r), (1, r - thick)] {
+            if layer == 1 && thick <= 0.0 {
+                break;
+            }
+            let start = (self.positions.len() / 3) as u32;
+            for j in 0..=nd {
+                let phi = down.0 + (down.1 - down.0) * j as f32 / nd as f32;
+                for k in 0..=na {
+                    let t = around.0 + (around.1 - around.0) * k as f32 / na as f32;
+                    let p = v(
+                        radius * phi.sin() * t.cos() * scale.x,
+                        radius * phi.cos() * scale.y,
+                        -radius * phi.sin() * t.sin() * scale.z,
+                    );
+                    self.vertex_uv(c + p, k as f32 / na as f32, j as f32 / nd as f32);
+                }
+            }
+            let sign = if layer == 0 { 1.0 } else { -1.0 };
+            for j in 0..nd {
+                for k in 0..na {
+                    let a = start + j * (na + 1) + k;
+                    let b = a + 1;
+                    let cc = a + na + 2;
+                    let d = a + na + 1;
+                    self.quad(a, b, cc, d, &move |p| (p - c) * sign);
+                }
+            }
+        }
+        self
+    }
+
     /// Un pavé de demi-tailles `half`, tourné de `angle` autour de `z`.
     pub fn cuboid(&mut self, c: Vector3, half: Vector3, angle: f32) -> &mut Self {
         let (s, co) = angle.sin_cos();
@@ -488,6 +534,19 @@ pub struct Textures {
     pub asphalt_normal: Texture,
     /// L'herbe.
     pub grass: Texture,
+    /// La combinaison : panneaux, fermeture, écussons ; et le relief du tissu.
+    pub suit: Texture,
+    pub fabric: Texture,
+    /// La décoration du casque (blanc : prend la couleur de la peinture).
+    pub helmet: Texture,
+    /// Le ciel d'un coucher de soleil, du zénith (haut) à l'horizon (bas).
+    pub sky: Texture,
+    /// Le sol d'un studio photo : clair au centre, sombre au loin.
+    pub studio: Texture,
+    /// Les banderoles du circuit.
+    pub banner: Texture,
+    /// Le feuillage.
+    pub foliage: Texture,
 }
 
 thread_local! {
@@ -595,6 +654,118 @@ pub fn textures() -> Textures {
                         255,
                     ]
                 });
+                let suit = Texture::from_fn(256, 256, |x, y| {
+                    let (u, w) = (x as f32 / 256.0, y as f32 / 256.0);
+                    let weave = noise(x as f32 * 1.7, y as f32 * 1.7, 21) * 10.0;
+                    // Le dos (v = 0) et la poitrine (v = 0,5) ; les flancs à 0,25 et 0,75.
+                    let zipper = (w - 0.5).abs() < 0.006 && u > 0.25;
+                    let side = ((w - 0.25).abs() < 0.05 || (w - 0.75).abs() < 0.05) && u < 0.85;
+                    let piping = ((w - 0.25).abs() - 0.05).abs() < 0.006
+                        || ((w - 0.75).abs() - 0.05).abs() < 0.006;
+                    let patch = u > 0.6
+                        && u < 0.78
+                        && ((w - 0.42).abs() < 0.035 || (w - 0.58).abs() < 0.035);
+                    let base = if zipper {
+                        [170.0, 172.0, 180.0]
+                    } else if piping {
+                        [235.0, 60.0, 120.0]
+                    } else if side || patch {
+                        [225.0, 226.0, 232.0]
+                    } else {
+                        [30.0, 33.0, 48.0]
+                    };
+                    [
+                        (base[0] + weave) as u8,
+                        (base[1] + weave) as u8,
+                        (base[2] + weave) as u8,
+                        255,
+                    ]
+                });
+                let fabric = Texture::from_fn(128, 128, |x, y| {
+                    let (fx, fy) = (x as f32, y as f32);
+                    let h = |a: f32, b: f32| {
+                        ((a * 0.8).sin() * (b * 0.8).sin()) * 0.3 + noise(a * 0.25, b * 0.25, 31)
+                    };
+                    let dx = h(fx + 1.0, fy) - h(fx - 1.0, fy);
+                    let dy = h(fx, fy + 1.0) - h(fx, fy - 1.0);
+                    let n = v(-dx * 1.5, -dy * 1.5, 1.0).normalize();
+                    [
+                        ((n.x * 0.5 + 0.5) * 255.0) as u8,
+                        ((n.y * 0.5 + 0.5) * 255.0) as u8,
+                        ((n.z * 0.5 + 0.5) * 255.0) as u8,
+                        255,
+                    ]
+                })
+                .repeat(6.0, 6.0);
+                let helmet = Texture::from_fn(256, 128, |x, y| {
+                    let (u, w) = (x as f32 / 256.0, y as f32 / 128.0);
+                    // Une bande blanche du front à la nuque, deux filets noirs.
+                    let band =
+                        (u - 0.5).abs() < 0.03 || (u - 0.0).abs() < 0.03 || (u - 1.0).abs() < 0.03;
+                    let line = ((u - 0.5).abs() - 0.045).abs() < 0.006;
+                    let lower = w > 0.8;
+                    if line {
+                        [20, 20, 26, 255]
+                    } else if band || lower {
+                        [140, 140, 150, 255]
+                    } else {
+                        [255, 255, 255, 255]
+                    }
+                });
+                let sky = Texture::from_fn(4, 256, |_, y| {
+                    // La première ligne de la texture est en bas du dôme.
+                    let t = 1.0 - y as f32 / 255.0;
+                    let stops = [
+                        (0.0, [52.0, 86.0, 160.0]),
+                        (0.25, [96.0, 140.0, 210.0]),
+                        (0.4, [190.0, 170.0, 190.0]),
+                        (0.47, [255.0, 180.0, 120.0]),
+                        (0.5, [255.0, 214.0, 150.0]),
+                        (1.0, [120.0, 110.0, 100.0]),
+                    ];
+                    let mut c = stops[0].1;
+                    for w in stops.windows(2) {
+                        let ((a, ca), (b, cb)) = (w[0], w[1]);
+                        if t >= a && t <= b {
+                            let f = (t - a) / (b - a);
+                            c = [
+                                ca[0] + (cb[0] - ca[0]) * f,
+                                ca[1] + (cb[1] - ca[1]) * f,
+                                ca[2] + (cb[2] - ca[2]) * f,
+                            ];
+                        }
+                    }
+                    [c[0] as u8, c[1] as u8, c[2] as u8, 255]
+                });
+                let studio = Texture::from_fn(256, 256, |x, y| {
+                    let (dx, dy) = (x as f32 / 128.0 - 1.0, y as f32 / 128.0 - 1.0);
+                    let d = (dx * dx + dy * dy).sqrt().min(1.0);
+                    let c = 92.0 * (1.0 - d * d) + 14.0 + noise(x as f32, y as f32, 41) * 3.0;
+                    [c as u8, c as u8, (c + 3.0) as u8, 255]
+                });
+                let banner = Texture::from_fn(512, 64, |x, y| {
+                    let (x, y) = (x as i32, y as i32);
+                    let w = text_width("TURBIX", 6);
+                    let lettering =
+                        (0..2).any(|k| ink("TURBIX", k * 256 + 128 - w / 2, 32 - 21, 6, x, 63 - y));
+                    let stripe = !(6..=57).contains(&y);
+                    if lettering {
+                        [255, 255, 255, 255]
+                    } else if stripe {
+                        [255, 210, 63, 255]
+                    } else if (x / 256) % 2 == 0 {
+                        [226, 30, 120, 255]
+                    } else {
+                        [24, 26, 40, 255]
+                    }
+                });
+                let foliage = Texture::from_fn(128, 128, |x, y| {
+                    let n = noise(x as f32 * 0.4, y as f32 * 0.4, 51) * 0.6
+                        + noise(x as f32 * 1.3, y as f32 * 1.3, 52) * 0.4;
+                    let c = 0.55 + n * 0.6;
+                    [(150.0 * c) as u8, (220.0 * c) as u8, (140.0 * c) as u8, 255]
+                })
+                .repeat(3.0, 3.0);
                 Textures {
                     livery,
                     tire,
@@ -603,6 +774,13 @@ pub fn textures() -> Textures {
                     asphalt,
                     asphalt_normal,
                     grass,
+                    suit,
+                    fabric,
+                    helmet,
+                    sky,
+                    studio,
+                    banner,
+                    foliage,
                 }
             })
             .clone()
@@ -1236,66 +1414,189 @@ pub fn build(scene: &mut Scene, paint: u32, look: Look, detail: u32) -> Kart {
 
     // Le pilote, assis et allongé, les bras tendus vers le volant.
     let driver = scene.add_to(body, Group::new());
-    let mut suit = Builder::new();
-    suit.sweep(
+    let suit_material = || {
+        MeshStandardMaterial::new()
+            .color(0xffffff)
+            .roughness(0.82)
+            .map(tex.suit.clone())
+            .normal_map(tex.fabric.clone())
+            .normal_scale(0.6, 0.6)
+    };
+    // Le buste : bassin, taille, poitrine, épaules, base du cou.
+    let mut torso = Builder::new();
+    torso.sweep(
         &[
-            v(-0.33, 0.12, 0.0),
-            v(-0.38, 0.28, 0.0),
-            v(-0.43, 0.45, 0.0),
-            v(-0.47, 0.58, 0.0),
+            v(-0.32, 0.1, 0.0),
+            v(-0.34, 0.18, 0.0),
+            v(-0.37, 0.28, 0.0),
+            v(-0.41, 0.39, 0.0),
+            v(-0.445, 0.49, 0.0),
+            v(-0.465, 0.56, 0.0),
+            v(-0.475, 0.6, 0.0),
         ],
-        &[(0.15, 0.1), (0.17, 0.11), (0.19, 0.115), (0.16, 0.09)],
-        2.6,
+        &[
+            (0.16, 0.1),
+            (0.16, 0.1),
+            (0.145, 0.095),
+            (0.175, 0.115),
+            (0.2, 0.11),
+            (0.17, 0.085),
+            (0.075, 0.065),
+        ],
+        2.5,
         d,
     );
+    add(scene, driver, &torso, suit_material(), true);
+    // Bras et jambes, galbés.
+    let mut limbs = Builder::new();
     for s in [-1.0f32, 1.0] {
-        let shoulder = v(-0.46, 0.55, s * 0.18);
-        let elbow = v(-0.18, 0.43, s * 0.25);
-        let hand = v(0.17, 0.43, s * 0.13);
-        suit.sphere(shoulder, 0.06, v(1.0, 1.0, 1.0), d);
-        suit.pipe(&[shoulder, elbow], &[0.052, 0.042], d / 2);
-        suit.sphere(elbow, 0.042, v(1.0, 1.0, 1.0), d / 2);
-        suit.pipe(
-            &[elbow, hand - (hand - elbow).normalize() * 0.04],
-            &[0.04, 0.034],
+        let shoulder = v(-0.455, 0.53, s * 0.185);
+        let elbow = v(-0.2, 0.42, s * 0.245);
+        let wrist = v(0.11, 0.425, s * 0.145);
+        limbs.sphere(shoulder, 0.066, v(1.05, 0.92, 1.0), d);
+        limbs.pipe(
+            &[shoulder, shoulder.lerp(elbow, 0.45), elbow],
+            &[0.056, 0.05, 0.041],
             d / 2,
         );
-        let hip = v(-0.3, 0.12, s * 0.1);
-        let knee = v(0.12, 0.25, s * 0.13);
-        let ankle = v(0.56, 0.13, s * 0.1);
-        suit.pipe(&[hip, knee], &[0.075, 0.058], d / 2);
-        suit.sphere(knee, 0.058, v(1.0, 1.0, 1.0), d / 2);
-        suit.pipe(&[knee, ankle], &[0.055, 0.04], d / 2);
+        limbs.sphere(elbow, 0.041, v(1.0, 1.0, 1.0), d / 2);
+        limbs.pipe(
+            &[elbow, elbow.lerp(wrist, 0.35), wrist],
+            &[0.041, 0.044, 0.031],
+            d / 2,
+        );
+        let hip = v(-0.29, 0.11, s * 0.095);
+        let knee = v(0.13, 0.25, s * 0.125);
+        let ankle = v(0.55, 0.13, s * 0.1);
+        limbs.pipe(
+            &[hip, hip.lerp(knee, 0.5) + v(0.0, 0.01, 0.0), knee],
+            &[0.08, 0.072, 0.056],
+            d / 2,
+        );
+        limbs.sphere(knee, 0.056, v(1.05, 1.0, 1.0), d / 2);
+        limbs.pipe(
+            &[knee, knee.lerp(ankle, 0.3) + v(0.0, 0.005, 0.0), ankle],
+            &[0.056, 0.052, 0.038],
+            d / 2,
+        );
     }
-    // Le cou.
-    suit.tube(v(-0.47, 0.58, 0.0), v(-0.46, 0.66, 0.0), 0.05, 12);
-    add(scene, driver, &suit, standard(0x1c1f2e, 0.75, 0.0), true);
-    // Gants et bottines.
+    add(scene, driver, &limbs, suit_material(), true);
+    // Les gants refermés sur la jante et les bottines.
     let mut gear = Builder::new();
     for s in [-1.0f32, 1.0] {
-        gear.sphere(v(0.16, 0.43, s * 0.13), 0.034, v(1.2, 0.9, 1.0), d / 2);
-        gear.sphere(v(0.6, 0.12, s * 0.1), 0.05, v(1.7, 0.85, 0.85), d / 2);
+        let wrist = v(0.11, 0.425, s * 0.145);
+        gear.pipe(
+            &[wrist - v(0.03, 0.0, 0.0), wrist + v(0.01, 0.0, 0.0)],
+            &[0.036, 0.034],
+            10,
+        );
+        gear.loft(
+            v(0.0, 0.0, s * 0.14),
+            &[
+                sec(0.105, 0.43, 0.03, 0.03, 2.4),
+                sec(0.14, 0.43, 0.034, 0.028, 2.4),
+                sec(0.175, 0.425, 0.03, 0.03, 2.4),
+                sec(0.19, 0.415, 0.022, 0.026, 2.2),
+                sec(0.195, 0.41, 0.008, 0.01, 2.0),
+            ],
+            12,
+        );
+        gear.sphere(v(0.15, 0.405, s * 0.115), 0.016, v(1.5, 1.0, 1.0), 8);
+        gear.loft(
+            v(0.0, 0.0, s * 0.1),
+            &[
+                sec(0.5, 0.15, 0.03, 0.05, 2.4),
+                sec(0.54, 0.13, 0.045, 0.06, 2.6),
+                sec(0.62, 0.1, 0.045, 0.045, 2.8),
+                sec(0.67, 0.085, 0.04, 0.03, 2.6),
+                sec(0.69, 0.08, 0.01, 0.01, 2.0),
+            ],
+            12,
+        );
     }
-    add(scene, driver, &gear, standard(0x111114, 0.6, 0.0), true);
-    // Le casque, sa visière fumée et son liseré.
+    add(scene, driver, &gear, standard(0x15161c, 0.55, 0.05), true);
+    // La minerve de karting, en mousse.
+    let mut collar = Builder::new();
+    let ring: Vec<Vector3> = (0..=20)
+        .map(|k| {
+            let t = k as f32 / 20.0 * TAU;
+            v(
+                -0.475 + t.cos() * 0.085,
+                0.615 + t.cos() * 0.012,
+                t.sin() * 0.095,
+            )
+        })
+        .collect();
+    collar.pipe(&ring, &[0.03; 21], 10);
+    collar.tube(v(-0.475, 0.58, 0.0), v(-0.47, 0.66, 0.0), 0.048, 12);
+    add(scene, driver, &collar, standard(0x1b1c22, 0.9, 0.0), true);
+    // Le casque intégral : calotte décorée, mentonnière, visière fumée, aérations.
+    let head = v(-0.455, 0.775, 0.0);
+    let shell = v(1.12, 1.0, 0.94);
     let mut helmet = Builder::new();
-    helmet.sphere(v(-0.46, 0.77, 0.0), 0.135, v(1.12, 1.0, 1.0), d);
+    helmet.sphere(head, 0.135, shell, d);
     paint_ids.push(add(
         scene,
         driver,
         &helmet,
         MeshStandardMaterial::new()
             .color(paint)
-            .roughness(0.15)
-            .metalness(0.1),
+            .roughness(0.12)
+            .metalness(0.05)
+            .map(tex.helmet.clone()),
         true,
     ));
+    let mut chin = Builder::new();
+    chin.patch(head, 0.141, shell, (-0.95, 0.95), (1.85, 2.45), 0.012, d);
+    chin.patch(
+        head + v(0.0, 0.0, 0.0),
+        0.1365,
+        v(1.12, 1.0, 0.94),
+        (-2.4, 2.4),
+        (2.4, 2.75),
+        0.0,
+        d,
+    );
+    add(scene, driver, &chin, standard(0x1c1d24, 0.3, 0.2), true);
     let mut visor = Builder::new();
-    visor.sphere(v(-0.36, 0.78, 0.0), 0.1, v(0.72, 0.5, 1.15), d);
-    add(scene, driver, &visor, standard(0x0a0d14, 0.04, 0.9), false);
-    let mut trim = Builder::new();
-    trim.sphere(v(-0.46, 0.772, 0.0), 0.1365, v(1.12, 1.0, 0.22), d);
-    add(scene, driver, &trim, standard(0xf4f4f6, 0.25, 0.1), false);
+    visor.patch(head, 0.1385, shell, (-0.92, 0.92), (1.2, 1.82), 0.004, d);
+    add(scene, driver, &visor, standard(0x07090e, 0.03, 0.95), false);
+    let mut fittings = Builder::new();
+    for s in [-1.0f32, 1.0] {
+        fittings.tube(
+            head + v(0.0, 0.0, s * 0.123),
+            head + v(0.0, 0.0, s * 0.132),
+            0.022,
+            12,
+        );
+    }
+    for k in 0..3 {
+        let a = -0.25 + k as f32 * 0.25;
+        let p = head
+            + v(
+                0.152 * 1.12 * (1.95f32).sin() * a.cos(),
+                0.152 * (1.95f32).cos() - 0.01,
+                -0.152 * 0.94 * a.sin(),
+            );
+        fittings.cuboid(p, v(0.004, 0.006, 0.012), 0.0);
+    }
+    fittings.loft(
+        head + v(-0.11, 0.095, 0.0),
+        &[
+            sec(-0.04, 0.0, 0.01, 0.004, 2.0),
+            sec(-0.03, 0.0, 0.06, 0.012, 4.0),
+            sec(0.02, -0.01, 0.07, 0.01, 4.0),
+            sec(0.03, -0.012, 0.01, 0.004, 2.0),
+        ],
+        12,
+    );
+    add(
+        scene,
+        driver,
+        &fittings,
+        standard(0x1c1d24, 0.35, 0.3),
+        false,
+    );
 
     // Les ailerons (superkart) : aucun, simple ou double.
     let spoilers = [0, 1, 2].map(|kind| {

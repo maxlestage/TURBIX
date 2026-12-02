@@ -77,18 +77,206 @@ pub fn daylight(scene: &mut Scene, sun_at: Vector3, shadow_extent: f32) {
 /// L'éclairage d'un studio photo : une grande boîte à lumière au-dessus, deux lumières
 /// de découpe sur les côtés.
 fn studio(scene: &mut Scene) {
-    scene.add(HemisphereLight::new(0xe9eeff, 0x1a1626, 1.1));
-    let key = scene.add(DirectionalLight::new(0xffffff, 3.2));
-    scene[key].position = Vector3::new(1.5, 5.0, 2.5);
+    scene.background = Some(Color::hex(0x0f0f13));
+    scene.add(HemisphereLight::new(0xdfe6f5, 0x101014, 0.7));
+    // La boîte à lumière principale, au-dessus et devant.
+    let key = scene.add(DirectionalLight::new(0xffffff, 3.0));
+    scene[key].position = Vector3::new(1.2, 5.0, 2.0);
     scene[key].cast_shadow = true;
     scene[key].shadow.map_size = 2048;
-    scene[key].shadow.radius = 4.0;
+    scene[key].shadow.radius = 5.0;
     scene[key].shadow.bias = -0.0005;
     scene[key].shadow.extent = Some(1.8);
-    let left = scene.add(DirectionalLight::new(0xffe2f0, 1.8));
-    scene[left].position = Vector3::new(-3.0, 1.5, 2.0);
-    let right = scene.add(DirectionalLight::new(0xcfe6ff, 2.2));
-    scene[right].position = Vector3::new(2.0, 1.2, -3.0);
+    // Deux bandes lumineuses latérales qui dessinent les reflets de la carrosserie.
+    let left = scene.add(DirectionalLight::new(0xffffff, 1.6));
+    scene[left].position = Vector3::new(-2.5, 1.2, 3.0);
+    let right = scene.add(DirectionalLight::new(0xdbe8ff, 2.0));
+    scene[right].position = Vector3::new(2.5, 1.0, -3.0);
+    // Des projecteurs serrés : des éclats sur le vernis, le chrome et la visière.
+    for (at, power) in [
+        (Vector3::new(3.0, 2.5, 2.0), 40.0),
+        (Vector3::new(-2.0, 2.8, -2.5), 30.0),
+        (Vector3::new(0.5, 3.5, -3.0), 25.0),
+    ] {
+        let spot = scene.add(SpotLight::aimed(
+            0xffffff,
+            power,
+            0.35,
+            0.6,
+            Vector3::new(0.0, 0.3, 0.0),
+        ));
+        scene[spot].position = at;
+    }
+}
+
+/// Un dôme de ciel (coucher de soleil) de rayon `radius`, avec son soleil bas.
+pub fn sky_dome(scene: &mut Scene, radius: f32, sun_dir: Vector3) {
+    let tex = textures();
+    let mut dome = Builder::new();
+    dome.sphere(Vector3::ZERO, radius, v(1.0, 1.0, 1.0), 32);
+    let id = scene.add(Mesh::new(
+        dome.build(),
+        MeshBasicMaterial::new()
+            .color(0xffffff)
+            .map(tex.sky.clone())
+            .side(Side::Back),
+    ));
+    let _ = id;
+    let sun = sun_dir.normalize() * (radius * 0.92);
+    let mut disc = Builder::new();
+    disc.sphere(sun, radius * 0.035, v(1.0, 1.0, 1.0), 16);
+    scene.add(Mesh::new(
+        disc.build(),
+        MeshBasicMaterial::new().color(0xfff2cc),
+    ));
+    let mut glow = Builder::new();
+    glow.sphere(sun, radius * 0.09, v(1.0, 1.0, 1.0), 16);
+    scene.add(Mesh::new(
+        glow.build(),
+        MeshBasicMaterial::new()
+            .color(0xffc070)
+            .transparent(true)
+            .opacity(0.25),
+    ));
+}
+
+/// Des arbres réalistes (conifères et feuillus) aux positions données, fusionnés en
+/// trois maillages.
+pub fn trees(scene: &mut Scene, spots: &[(Vector3, f32, bool)]) -> Vec<ObjectId> {
+    let mut ids = Vec::new();
+    let tex = textures();
+    let mut trunks = Builder::new();
+    let mut pines = Builder::new();
+    let mut leaves = Builder::new();
+    for (k, &(p, size, pine)) in spots.iter().enumerate() {
+        let wobble = ((k as f32) * 1.7).sin();
+        if pine {
+            trunks.tube(p, p + v(0.0, size * 0.35, 0.0), 0.08 * size, 6);
+            for layer in 0..4 {
+                let y = size * (0.25 + layer as f32 * 0.22);
+                let r = size * (0.45 - layer as f32 * 0.09);
+                pines.pipe(
+                    &[p + v(0.0, y, 0.0), p + v(0.0, y + size * 0.42, 0.0)],
+                    &[r, 0.01],
+                    10,
+                );
+            }
+        } else {
+            trunks.pipe(
+                &[p, p + v(0.05 * wobble, size * 0.5, 0.0)],
+                &[0.1 * size, 0.07 * size],
+                6,
+            );
+            for (dx, dy, dz, r) in [
+                (0.0, 0.75, 0.0, 0.42),
+                (0.28, 0.62, 0.12, 0.3),
+                (-0.25, 0.66, -0.15, 0.32),
+                (0.05, 0.98, 0.1, 0.3),
+            ] {
+                leaves.sphere(
+                    p + v(dx * size, dy * size, dz * size),
+                    r * size,
+                    v(1.0, 0.9, 1.0),
+                    10,
+                );
+            }
+        }
+    }
+    for (b, material) in [
+        (
+            trunks,
+            MeshStandardMaterial::new().color(0x5a4232).roughness(0.95),
+        ),
+        (
+            pines,
+            MeshStandardMaterial::new()
+                .color(0x4f7a52)
+                .roughness(0.9)
+                .map(tex.foliage.clone()),
+        ),
+        (
+            leaves,
+            MeshStandardMaterial::new()
+                .color(0x6f9a5a)
+                .roughness(0.9)
+                .map(tex.foliage.clone()),
+        ),
+    ] {
+        if !b.is_empty() {
+            let id = scene.add(Mesh::new(b.build(), material));
+            scene[id].cast_shadow = true;
+            ids.push(id);
+        }
+    }
+    ids
+}
+
+/// Un mur de pneus empilés (trois de haut) le long de points donnés.
+pub fn tire_wall(scene: &mut Scene, spots: &[Vector3]) -> ObjectId {
+    let mut rubber = Builder::new();
+    for &p in spots {
+        for level in 0..3 {
+            let c = p + v(0.0, 0.1 + level as f32 * 0.19, 0.0);
+            // Un pneu posé à plat : le profil tourne autour de `y`.
+            rubber.pipe(
+                &(0..=16)
+                    .map(|k| {
+                        let a = k as f32 / 16.0 * std::f32::consts::TAU;
+                        c + v(a.cos() * 0.24, 0.0, a.sin() * 0.24)
+                    })
+                    .collect::<Vec<_>>(),
+                &[0.09; 17],
+                8,
+            );
+        }
+    }
+    let id = scene.add(Mesh::new(
+        rubber.build(),
+        MeshStandardMaterial::new().color(0x1a1a1e).roughness(0.85),
+    ));
+    scene[id].cast_shadow = true;
+    scene[id].receive_shadow = true;
+    id
+}
+
+/// Des panneaux publicitaires sur pieds, face à la piste, centrés aux points donnés et
+/// orientés de `yaw`.
+pub fn banners(scene: &mut Scene, spots: &[(Vector3, f32)]) -> Vec<ObjectId> {
+    let tex = textures();
+    let mut ids = Vec::new();
+    for &(p, yaw) in spots {
+        let board = scene.add(Group::new());
+        scene[board].position = p;
+        scene[board].rotation.y = yaw;
+        let panel = scene.add_to(
+            board,
+            Mesh::new(
+                BoxGeometry::new(4.0, 0.6, 0.04),
+                MeshStandardMaterial::new()
+                    .color(0xffffff)
+                    .roughness(0.5)
+                    .map(tex.banner.clone()),
+            ),
+        );
+        scene[panel].position.y = 0.75;
+        scene[panel].cast_shadow = true;
+        let mut legs = Builder::new();
+        for x in [-1.8f32, 1.8] {
+            legs.tube(v(x, 0.0, -0.03), v(x, 0.75, -0.03), 0.025, 6);
+        }
+        scene.add_to(
+            board,
+            Mesh::new(
+                legs.build(),
+                MeshStandardMaterial::new()
+                    .color(0x8a8d96)
+                    .roughness(0.4)
+                    .metalness(0.7),
+            ),
+        );
+        ids.push(board);
+    }
+    ids
 }
 
 fn hex_of(value: &str) -> Option<u32> {
@@ -201,19 +389,23 @@ fn garage(canvas: &HtmlElement) {
     let mut scene = Scene::new();
     studio(&mut scene);
 
-    // Le sol du studio et un cercle lumineux discret.
+    // Le sol du studio, brillant, éclairé au centre et perdu dans le noir au loin.
     let floor = scene.add(Mesh::new(
-        CylinderGeometry::new(3.0, 3.0, 0.02, 96),
+        CylinderGeometry::new(9.0, 9.0, 0.02, 96),
         MeshStandardMaterial::new()
-            .color(0x1b1726)
-            .roughness(0.35)
-            .metalness(0.2),
+            .color(0xffffff)
+            .roughness(0.28)
+            .metalness(0.25)
+            .map(textures().studio.clone()),
     ));
     scene[floor].position.y = -0.01;
     scene[floor].receive_shadow = true;
     let ring = scene.add(Mesh::new(
         TorusGeometry::new(1.45, 0.008, 6, 128),
-        MeshBasicMaterial::new().color(0xff2e88),
+        MeshBasicMaterial::new()
+            .color(0xff2e88)
+            .transparent(true)
+            .opacity(0.0),
     ));
     scene[ring].rotation.x = FRAC_PI_2;
     scene[ring].position.y = 0.003;
@@ -225,6 +417,7 @@ fn garage(canvas: &HtmlElement) {
     if poster {
         scene[floor].visible = false;
         scene[ring].visible = false;
+        scene.background = None;
     }
 
     let mut kart = kart3d::build(&mut scene, 0xff3d3d, Look::default(), 24);
@@ -302,15 +495,50 @@ fn garage(canvas: &HtmlElement) {
 
 // ----- Héros ---------------------------------------------------------------------------
 
-/// La piste du héros : le kart rose file sur l'asphalte, un rival le double.
+/// Le héros, en plein cadre : une ligne droite au coucher du soleil, bordée d'arbres, de
+/// pneus et de banderoles ; le kart rose file, un rival le double.
 fn hero(canvas: &HtmlElement) {
     let Some(mut renderer) = renderer(canvas) else {
         return;
     };
     let mut scene = Scene::new();
-    daylight(&mut scene, Vector3::new(3.0, 6.0, 4.0), 5.0);
-    const LENGTH: f32 = 48.0;
+    sky_dome(&mut scene, 90.0, v(-0.55, 0.1, -1.0));
+    daylight(&mut scene, Vector3::new(3.0, 6.0, 4.0), 6.0);
+    const LENGTH: f32 = 70.0;
     let (asphalt, marks) = straight_road(&mut scene, LENGTH, 2.8);
+    // Le décor qui défile avec la route : mur de pneus et banderoles côté lointain.
+    let wall: Vec<Vector3> = (0..140)
+        .map(|k| v(-LENGTH / 2.0 + k as f32 * 0.5, 0.0, -4.4))
+        .collect();
+    let wall = tire_wall(&mut scene, &wall);
+    let boards = banners(
+        &mut scene,
+        &(0..9)
+            .map(|k| (v(-LENGTH / 2.0 + 4.0 + k as f32 * 8.0, 0.0, -5.6), 0.0))
+            .collect::<Vec<_>>(),
+    );
+    // Les arbres, en plusieurs rangées vers l'horizon (deux fois, pour boucler).
+    let mut spots = Vec::new();
+    for k in 0..60 {
+        let f = k as f32;
+        let x = -45.0 + (f * 13.7) % 90.0;
+        let z = -15.0 - (f * 7.3) % 30.0;
+        let size = 3.0 + (f * 1.9).sin().abs() * 3.5;
+        for shift in [0.0, 90.0] {
+            spots.push((v(x + shift, 0.0, z), size, k % 3 != 0));
+        }
+    }
+    let forest = trees(&mut scene, &spots);
+    let mut travelled = 0.0f32;
+    // Un sol d'herbe jusqu'à l'horizon.
+    let far = scene.add(Mesh::new(
+        BoxGeometry::new(200.0, 0.1, 120.0),
+        MeshStandardMaterial::new()
+            .color(0x7f9a6c)
+            .roughness(1.0)
+            .map(textures().grass.clone().repeat(80.0, 50.0)),
+    ));
+    scene[far].position.set(0.0, -0.12, -50.0);
 
     let mut hero = kart3d::build(&mut scene, 0xff2e88, Look::default(), 20);
     let rival = kart3d::build(
@@ -323,12 +551,12 @@ fn hero(canvas: &HtmlElement) {
         },
         12,
     );
-    scene[rival.root].position.z = -1.6;
+    scene[rival.root].position.z = -1.5;
     hero.set_look(&mut scene, Look::default());
     hero.set_fx_visible(&mut scene, false);
     rival.set_fx_visible(&mut scene, false);
 
-    let mut camera = PerspectiveCamera::new(24.0, 0.0, 0.1, 120.0);
+    let mut camera = PerspectiveCamera::new(40.0, 0.0, 0.1, 200.0);
     let visible = on_screen(canvas);
     let still = reduced_motion();
     let mut last = None::<f32>;
@@ -343,10 +571,18 @@ fn hero(canvas: &HtmlElement) {
         let speed = 16.0;
         if !still {
             drive(&mut scene, asphalt, &marks, speed * dt, LENGTH);
+            travelled += speed * dt;
+            scene[wall].position.x = -(travelled % 0.5);
+            for (k, &b) in boards.iter().enumerate() {
+                scene[b].position.x = -LENGTH / 2.0 + 4.0 + k as f32 * 8.0 - (travelled % 8.0);
+            }
+            for &id in &forest {
+                scene[id].position.x = -(travelled % 90.0);
+            }
         }
         let weave = (t * 0.45).sin();
-        scene[hero.root].position.x = (t * 0.7).sin() * 0.35;
-        scene[hero.root].position.z = weave * 0.45;
+        scene[hero.root].position.x = (t * 0.7).sin() * 0.3;
+        scene[hero.root].position.z = 0.4 + weave * 0.4;
         scene[hero.root].rotation.y = -(t * 0.45).cos() * 0.05;
         scene[hero.body].position.y = (t * 40.0).sin() * 0.003;
         scene[hero.driver].rotation.x = (t * 0.45).cos() * 0.05;
@@ -354,19 +590,20 @@ fn hero(canvas: &HtmlElement) {
         hero.steer(&mut scene, -(t * 0.45).cos() * 0.1);
         // Le rival double toutes les 7 secondes.
         let cycle = (t / 7.0).fract();
-        scene[rival.root].position.x = -8.0 + cycle * 18.0;
+        scene[rival.root].position.x = -9.0 + cycle * 20.0;
         rival.spin(&mut scene, t * speed * 1.2 / 0.14);
         let aspect = renderer.aspect();
-        // Sur un écran étroit, la caméra recule pour garder le kart entier.
-        let back = if aspect < 1.4 {
-            1.6
-        } else if aspect > 3.0 {
-            0.95
+        // Les textes occupent le haut : les karts roulent dans le bas de l'image.
+        if aspect < 1.0 {
+            // Portrait : champ large, caméra reculée, le kart centré en bas.
+            camera.fov = 62.0;
+            camera.position.set(3.0, 1.3, 6.0);
+            camera.look_at(Vector3::new(0.0, 2.7, 0.2));
         } else {
-            1.1
-        };
-        camera.position.set(3.6 * back, 1.35 * back, 3.2 * back);
-        camera.look_at(Vector3::new(-0.2, 0.12, -0.5));
+            camera.fov = 34.0;
+            camera.position.set(4.4, 1.05, 6.4);
+            camera.look_at(Vector3::new(-0.8, 1.75, -2.0));
+        }
         renderer.render(&scene, &camera);
     });
     keep(looping);
@@ -384,7 +621,7 @@ fn controls(canvas: &HtmlElement) {
         return;
     };
     let mut scene = Scene::new();
-    scene.background = Some(Color::hex(0x9cc7ef));
+    sky_dome(&mut scene, 90.0, v(1.0, 0.12, 0.3));
     daylight(&mut scene, Vector3::new(-2.0, 6.0, 3.0), 4.0);
     const LENGTH: f32 = 60.0;
     let (asphalt, marks) = straight_road(&mut scene, LENGTH, 2.6);

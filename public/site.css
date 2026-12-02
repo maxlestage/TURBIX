@@ -5740,9 +5740,27 @@ ol {
 }
 
 .road.is-3d {
+  top: 0;
+  z-index: -1;
+  height: auto;
   background: none;
   border-top: 0;
   box-shadow: none;
+}
+
+/* La scène 3D remplit tout le héros : le ciel dessiné s'efface et un voile garde les
+   textes lisibles. */
+.hero:has(.road.is-3d) .hero__sky {
+  opacity: 0;
+  transition: opacity 0.8s;
+}
+
+.road.is-3d::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(12, 8, 30, 0.55) 0%, rgba(12, 8, 30, 0.3) 45%, rgba(12, 8, 30, 0) 66%);
+  pointer-events: none;
 }
 
 .road.is-3d .road__lines,
