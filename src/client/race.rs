@@ -11,9 +11,9 @@ use paquets::scene::*;
 use wasm_bindgen::JsCast;
 use web_sys::HtmlElement;
 
-use super::three::{on_screen, renderer, studio_lights};
+use super::three::{daylight, on_screen, renderer};
 use super::{all, document, on, reduced_motion};
-use crate::kart3d::{self, Builder, Kart, Look};
+use crate::kart3d::{self, Builder, Kart, Look, textures};
 
 const SAMPLES: usize = 480;
 const LAPS: u32 = 3;
@@ -74,13 +74,17 @@ impl Race {
     fn new() -> Race {
         let mut scene = Scene::new();
         scene.background = Some(Color::hex(0x7ec8ff));
-        studio_lights(&mut scene, Vector3::new(20.0, 40.0, 14.0), 22.0);
+        daylight(&mut scene, Vector3::new(20.0, 40.0, 14.0), 14.0);
+        let tex = textures();
         let points = track();
 
         // L'herbe, la piste, les vibreurs, la ligne centrale.
         let grass = scene.add(Mesh::new(
             BoxGeometry::new(160.0, 0.2, 120.0),
-            MeshStandardMaterial::new().color(0x2fb35a).roughness(1.0),
+            MeshStandardMaterial::new()
+                .color(0xa8c29a)
+                .roughness(1.0)
+                .map(tex.grass.clone().repeat(60.0, 45.0)),
         ));
         scene[grass].position.y = -0.1;
         scene[grass].receive_shadow = true;
@@ -88,7 +92,12 @@ impl Race {
         road.ribbon(&points, -ROAD, ROAD, 0.01, |_| true);
         let id = scene.add(Mesh::new(
             road.build(),
-            MeshStandardMaterial::new().color(0x3a3357).roughness(0.9),
+            MeshStandardMaterial::new()
+                .color(0xffffff)
+                .roughness(0.92)
+                .map(tex.asphalt.clone().repeat(0.25, 0.25))
+                .normal_map(tex.asphalt_normal.clone().repeat(0.25, 0.25))
+                .normal_scale(0.8, 0.8),
         ));
         scene[id].receive_shadow = true;
         for (color, parity) in [(0xff3d3d, 0usize), (0xffffff, 1)] {
@@ -205,7 +214,7 @@ impl Race {
         ));
         scene[id].cast_shadow = true;
         // La tribune, le long de la ligne droite de départ, et son public coloré.
-        let stand_at = points[0] + side * (ROAD + 6.0);
+        let stand_at = points[0] + side * (ROAD + 14.0);
         let mut stand = Builder::new();
         let mut crowd = Builder::new();
         for step in 0..4 {
@@ -226,7 +235,7 @@ impl Race {
         }
         let id = scene.add(Mesh::new(
             stand.build(),
-            MeshStandardMaterial::new().color(0x7b5cff).roughness(0.6),
+            MeshStandardMaterial::new().color(0x9a9aa8).roughness(0.8),
         ));
         scene[id].cast_shadow = true;
         scene.add(Mesh::new(
@@ -388,7 +397,7 @@ impl Race {
             next: 0,
             boxes,
             pads,
-            camera: PerspectiveCamera::new(58.0, 0.0, 0.1, 300.0),
+            camera: PerspectiveCamera::new(52.0, 0.0, 0.05, 300.0),
             cam_pos: Vector3::new(0.0, 30.0, 40.0),
             boost: 0.0,
             time: 0.0,
@@ -480,7 +489,7 @@ impl Race {
             self.scene[body].position.y = (t * 24.0 + phase).sin() * 0.012;
             self.scene[body].rotation.x = drift * 0.15;
             self.scene[driver].rotation.x = drift * 0.2;
-            racer.kart.spin(&mut self.scene, s * 900.0);
+            racer.kart.spin(&mut self.scene, s * 1100.0);
             racer.kart.steer(&mut self.scene, drift.clamp(-0.5, 0.5));
             let boosting = player && self.boost > 0.0;
             racer.kart.set_fx_visible(&mut self.scene, boosting);
@@ -570,7 +579,7 @@ impl Race {
             let side = Vector3::new(-a.sin(), 0.0, a.cos());
             let at = p + side * r.lane;
             let heading = Vector3::new(a.cos(), 0.0, a.sin());
-            let wanted = at - heading * 7.5 + Vector3::new(0.0, 3.4, 0.0);
+            let wanted = at - heading * 4.6 + Vector3::new(0.0, 1.7, 0.0);
             self.cam_pos = self.cam_pos.lerp(wanted, (dt * 3.0).min(1.0));
             self.camera.position = self.cam_pos;
             self.camera

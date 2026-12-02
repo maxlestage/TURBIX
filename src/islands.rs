@@ -59,7 +59,7 @@ pub fn garage(props: &str) -> Node {
     let paint = use_state(0usize);
     let wheels = use_state(0usize);
     let body = use_state(0usize);
-    let spoiler = use_state(1usize);
+    let spoiler = use_state(0usize);
     let fx = use_state(0usize);
     let pulse = use_state(0usize);
 
