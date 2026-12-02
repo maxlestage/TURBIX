@@ -6,7 +6,7 @@ use paquets::prelude::*;
 
 use crate::data::{COLORS, kart_stats};
 use crate::i18n::Lang;
-use crate::icons::{icon, kart};
+use crate::icons::icon;
 
 /// Chaque îlot, enregistré sous le nom donné à `island`.
 pub const ISLANDS: [(&str, paquets::active::IslandFn); 2] =
@@ -76,7 +76,14 @@ pub fn garage(props: &str) -> Node {
                 .style_dyn("--paint", move || COLORS[paint.get()].to_string())
                 .child(div().class("garage__spot").attr("aria-hidden", "true"))
                 .child(div().class("garage__floor").attr("aria-hidden", "true"))
-                .child(div().class("garage__kart").child(kart()))
+                .child(
+                    div().class("garage__kart").child(
+                        canvas()
+                            .class("kart3d garage__canvas")
+                            .attr("data-scene", "garage")
+                            .attr("aria-hidden", "true"),
+                    ),
+                )
                 .child(
                     p().class("garage__name")
                         .attr("aria-live", "polite")
@@ -242,39 +249,25 @@ pub fn controls(props: &str) -> Node {
                 .attr_dyn("data-auto", move || u8::from(auto.get()).to_string())
                 .attr_dyn("data-size", move || size.get().to_string())
                 .attr_dyn("data-assist", move || assist.get().to_string())
+                .attr_dyn("data-act", move || {
+                    let (i, n) = action.get();
+                    let name = match PADS.get(i).map(|p| p.0) {
+                        // La direction réelle, selon l'inversion.
+                        Some("left") if invert.get() => "right",
+                        Some("right") if invert.get() => "left",
+                        Some(name) => name,
+                        None => "idle",
+                    };
+                    format!("{name}-{n}")
+                })
                 .child(
                     div()
                         .class("ctl__screen")
-                        .child(div().class("ctl__sky").attr("aria-hidden", "true"))
-                        .child(div().class("ctl__road").attr("aria-hidden", "true"))
-                        .child(div().class("ctl__guide").attr("aria-hidden", "true"))
                         .child(
-                            div()
-                                .class("ctl__stage")
-                                .attr("aria-hidden", "true")
-                                .children_dyn(move || {
-                                    let (i, n) = action.get();
-                                    let name = match PADS.get(i).map(|p| p.0) {
-                                        // La direction réelle, selon l'inversion.
-                                        Some("left") if invert.get() => "right",
-                                        Some("right") if invert.get() => "left",
-                                        Some(name) => name,
-                                        None => "idle",
-                                    };
-                                    vec![
-                                        div()
-                                            .class("ctl__kart")
-                                            .class(format!("ctl__kart--{name}"))
-                                            .attr("data-n", n.to_string())
-                                            .attr(
-                                                "data-fx",
-                                                if name == "turbo" { "0" } else { "1" },
-                                            )
-                                            .style("--paint:#ff2e88")
-                                            .child(kart())
-                                            .into(),
-                                    ]
-                                }),
+                            canvas()
+                                .class("kart3d ctl__canvas")
+                                .attr("data-scene", "controls")
+                                .attr("aria-hidden", "true"),
                         )
                         .child(
                             p().class("ctl__status")

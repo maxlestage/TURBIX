@@ -2,6 +2,7 @@
 
 pub mod motion;
 pub mod race;
+pub mod three;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -23,6 +24,7 @@ pub fn start() {
     paquets::hydrate(&crate::islands::ISLANDS);
     motion::init();
     race::init();
+    three::init();
 }
 
 pub fn window() -> web_sys::Window {

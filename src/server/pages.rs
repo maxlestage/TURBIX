@@ -5,7 +5,7 @@ use paquets::prelude::*;
 use super::Site;
 use crate::data::{AUTHOR, CREW, GAMEPLAY_ICONS, ITEMS, REPOSITORY, SECTIONS, STATS, TRACKS};
 use crate::i18n::{Card, Lang, Texts};
-use crate::icons::{icon, kart, logo};
+use crate::icons::{icon, logo};
 use crate::routes::{Page as PageKind, Route, base, link};
 
 const FONTS: &str = "https://fonts.googleapis.com/css2?family=Bungee&family=Nunito:wght@400;600;700;800;900&display=swap";
@@ -310,12 +310,6 @@ fn menu(ctx: &Ctx<'_>) -> Element {
                 ),
         )
         .child(lang_switch(ctx, "menu__lang"))
-        .child(
-            div()
-                .class("menu__kart")
-                .attr("aria-hidden", "true")
-                .child(kart()),
-        )
 }
 
 // ----- Pied de page ------------------------------------------------------------------------
@@ -590,19 +584,9 @@ fn hero(ctx: &Ctx<'_>) -> Element {
                 .child(div().class("road__lines"))
                 .children((0..6).map(|i| span().class("speedline").style(format!("--i:{i}"))))
                 .child(
-                    div()
-                        .class("road__kart road__kart--rival")
-                        .style("--paint:#2fb8ff")
-                        .child(kart()),
-                )
-                .child(
-                    div()
-                        .class("road__kart road__kart--hero")
-                        .style("--paint:#ff2e88")
-                        .attr("data-fx", "0")
-                        .attr("data-spoiler", "1")
-                        .child(kart())
-                        .children((0..4).map(|i| span().class("puff").style(format!("--i:{i}")))),
+                    canvas()
+                        .class("kart3d road__canvas")
+                        .attr("data-scene", "hero"),
                 ),
         )
         .child(
@@ -1500,10 +1484,10 @@ pub fn not_found(ctx: &Ctx<'_>) -> Page {
                 .attr("aria-hidden", "true")
                 .child(div().class("nf__cone").text("🚧"))
                 .child(
-                    div()
+                    img()
                         .class("nf__kart")
-                        .style("--paint:#ffd23f")
-                        .child(kart()),
+                        .attr("src", link("/assets/kart-3d.png"))
+                        .attr("alt", ""),
                 ),
         )
         .child(p().class("nf__code").text("404"))
@@ -1570,10 +1554,10 @@ pub fn language_picker(site: &Site, origin: &str, target: &str) -> Page {
         .class("nf")
         .child(
             div().class("nf__stage").attr("aria-hidden", "true").child(
-                div()
+                img()
                     .class("nf__kart")
-                    .style("--paint:#ff2e88")
-                    .child(kart()),
+                    .attr("src", link("/assets/kart-3d.png"))
+                    .attr("alt", ""),
             ),
         )
         .child(h1().class("nf__title").text("TURBIX"))
