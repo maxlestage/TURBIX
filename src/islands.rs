@@ -9,7 +9,8 @@ use crate::i18n::Lang;
 use crate::icons::{icon, kart};
 
 /// Chaque îlot, enregistré sous le nom donné à `island`.
-pub const ISLANDS: [(&str, paquets::active::IslandFn); 1] = [("garage", garage)];
+pub const ISLANDS: [(&str, paquets::active::IslandFn); 2] =
+    [("garage", garage), ("controls", controls)];
 
 fn lang(props: &str) -> Lang {
     Lang::parse(props).unwrap_or(Lang::Fr)
@@ -160,4 +161,172 @@ pub fn garage(props: &str) -> Node {
                 ),
         )
         .into()
+}
+
+/// Un interrupteur oui / non.
+fn toggle(title: &'static str, labels: [&'static str; 2], state: State<bool>) -> Element {
+    div()
+        .class("garage__group")
+        .attr("role", "group")
+        .attr("aria-label", title)
+        .child(span().class("garage__legend").text(title))
+        .child(
+            div()
+                .class("garage__options")
+                .children([true, false].into_iter().zip(labels).map(|(value, label)| {
+                    button()
+                        .class("chip")
+                        .class_if("is-on", move || state.get() == value)
+                        .attr("type", "button")
+                        .attr_dyn("aria-pressed", move || (state.get() == value).to_string())
+                        .on_click(move |_| state.set(value))
+                        .text(label)
+                })),
+        )
+}
+
+/// Les boutons de la manette tactile : clé CSS, icône.
+const PADS: [(&str, &str); 7] = [
+    ("left", "◀"),
+    ("right", "▶"),
+    ("drift", "↯"),
+    ("item", "?"),
+    ("turbo", "🔥"),
+    ("brake", "■"),
+    ("accel", "▲"),
+];
+
+/// La prévisualisation des commandes : un téléphone en mode paysage, la manette sous
+/// un seul pouce, et le kart qui réagit à chaque bouton.
+pub fn controls(props: &str) -> Node {
+    let lang = lang(props);
+    let t = lang.texts();
+    let hand = use_state(0usize);
+    let invert = use_state(false);
+    let auto = use_state(true);
+    let size = use_state(1usize);
+    let assist = use_state(2usize);
+    // Le dernier bouton touché, et combien de fois : le kart rejoue son animation.
+    let action = use_state((usize::MAX, 0usize));
+
+    let pads = PADS.iter().enumerate().map(move |(i, (key, glyph))| {
+        button()
+            .class("pad")
+            .class(format!("pad--{key}"))
+            .attr("type", "button")
+            .on_click(move |_| action.update(|a| *a = (i, a.1 + 1)))
+            .child(
+                span()
+                    .class("pad__glyph")
+                    .attr("aria-hidden", "true")
+                    .text_dyn(move || {
+                        // Inversées, les deux zones de direction échangent leur sens.
+                        let i = if i < 2 && invert.get() { 1 - i } else { i };
+                        PADS[i].1.to_string()
+                    }),
+            )
+            .child(span().class("pad__label").text_dyn(move || {
+                let i = if i < 2 && invert.get() { 1 - i } else { i };
+                t.ctl_buttons[i].to_string()
+            }))
+            .attr("data-glyph", *glyph)
+    });
+
+    div()
+        .class("ctl__wrap")
+        .child(
+            div()
+                .class("ctl__phone")
+                .attr_dyn("data-hand", move || hand.get().to_string())
+                .attr_dyn("data-invert", move || u8::from(invert.get()).to_string())
+                .attr_dyn("data-auto", move || u8::from(auto.get()).to_string())
+                .attr_dyn("data-size", move || size.get().to_string())
+                .attr_dyn("data-assist", move || assist.get().to_string())
+                .child(
+                    div()
+                        .class("ctl__screen")
+                        .child(div().class("ctl__sky").attr("aria-hidden", "true"))
+                        .child(div().class("ctl__road").attr("aria-hidden", "true"))
+                        .child(div().class("ctl__guide").attr("aria-hidden", "true"))
+                        .child(
+                            div()
+                                .class("ctl__stage")
+                                .attr("aria-hidden", "true")
+                                .children_dyn(move || {
+                                    let (i, n) = action.get();
+                                    let name = match PADS.get(i).map(|p| p.0) {
+                                        // La direction réelle, selon l'inversion.
+                                        Some("left") if invert.get() => "right",
+                                        Some("right") if invert.get() => "left",
+                                        Some(name) => name,
+                                        None => "idle",
+                                    };
+                                    vec![
+                                        div()
+                                            .class("ctl__kart")
+                                            .class(format!("ctl__kart--{name}"))
+                                            .attr("data-n", n.to_string())
+                                            .attr(
+                                                "data-fx",
+                                                if name == "turbo" { "0" } else { "1" },
+                                            )
+                                            .style("--paint:#ff2e88")
+                                            .child(kart())
+                                            .into(),
+                                    ]
+                                }),
+                        )
+                        .child(
+                            p().class("ctl__status")
+                                .text_dyn(move || t.ctl_status[hand.get()].to_string()),
+                        )
+                        .child(div().class("ctl__pads").children(pads)),
+                ),
+        )
+        .child(
+            div()
+                .class("ctl__panel")
+                .child(choices2(t.ctl_hand, t.ctl_hands, hand))
+                .child(toggle(t.ctl_invert, t.ctl_yes_no, invert))
+                .child(toggle(t.ctl_auto, t.ctl_yes_no, auto))
+                .child(choices(t.ctl_size, t.ctl_sizes, size))
+                .child(choices(t.ctl_assist, t.ctl_assists, assist))
+                .child(
+                    button()
+                        .class("btn btn--primary btn--sm ctl__preset")
+                        .attr("type", "button")
+                        .on_click(move |_| {
+                            hand.set(0);
+                            invert.set(false);
+                            auto.set(true);
+                            size.set(1);
+                            assist.set(2);
+                        })
+                        .child(icon("hand"))
+                        .child(span().text(t.ctl_preset)),
+                ),
+        )
+        .into()
+}
+
+/// Un choix entre deux options.
+fn choices2(title: &'static str, options: [&'static str; 2], state: State<usize>) -> Element {
+    div()
+        .class("garage__group")
+        .attr("role", "group")
+        .attr("aria-label", title)
+        .child(span().class("garage__legend").text(title))
+        .child(
+            div()
+                .class("garage__options")
+                .children(options.iter().enumerate().map(|(i, name)| {
+                    button()
+                        .class("chip")
+                        .class_if("is-on", move || state.get() == i)
+                        .attr("type", "button")
+                        .attr_dyn("aria-pressed", move || (state.get() == i).to_string())
+                        .on_click(move |_| state.set(i))
+                        .text(*name)
+                })),
+        )
 }

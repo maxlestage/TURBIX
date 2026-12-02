@@ -337,11 +337,13 @@ fn site_footer(ctx: &Ctx<'_>) -> Element {
     };
     let game = vec![
         jump("concept", t.concept_label),
+        jump("access", t.access_label),
         jump("gameplay", t.gameplay_label),
         jump("items", t.items_label),
         jump("crew", t.crew_label),
         jump("garage", t.garage_label),
         jump("progress", t.prog_label),
+        jump("ideas", t.ideas_label),
         jump("tech", t.tech_label),
         jump("faq", t.faq_label),
     ];
@@ -373,6 +375,8 @@ fn site_footer(ctx: &Ctx<'_>) -> Element {
             .child(icon("code"))
             .text(t.footer_source),
         jump("race", t.race_label),
+        jump("roadmap", t.road_label),
+        jump("rules", t.rules_label),
         jump("vision", t.vision_label),
         jump("art", t.art_label),
     ];
@@ -450,9 +454,10 @@ fn site_footer(ctx: &Ctx<'_>) -> Element {
                 .child(
                     div().class("footer__platforms").children(
                         [
-                            ("phone", "iOS · Swift"),
+                            ("hand", t.footer_access),
+                            ("phone", "iPhone · iPad"),
                             ("play", "Android"),
-                            ("users", "2 – 12"),
+                            ("users", "12"),
                             ("cube", "3D"),
                             ("heart", "Free-to-play"),
                             ("wifi", "PWA"),
@@ -507,6 +512,7 @@ pub fn home(ctx: &Ctx<'_>) -> Page {
         .child(hero(ctx))
         .child(marquee(t))
         .child(concept(t))
+        .child(access(ctx))
         .child(gameplay(t))
         .child(race(t))
         .child(items(t))
@@ -515,8 +521,11 @@ pub fn home(ctx: &Ctx<'_>) -> Page {
         .child(garage(ctx))
         .child(modes(t))
         .child(progress(t))
+        .child(ideas(t))
         .child(art(t))
         .child(tech(t))
+        .child(roadmap(t))
+        .child(rules(t))
         .child(vision(t))
         .child(faq(t))
         .child(cta(ctx));
@@ -562,9 +571,9 @@ fn hero(ctx: &Ctx<'_>) -> Element {
                     div()
                         .class("hero__actions")
                         .child(
-                            btn(&ctx.home("gameplay"), "btn--primary btn--lg")
-                                .child(span().text(t.hero_cta))
-                                .child(icon("arrow")),
+                            btn(&ctx.home("access"), "btn--primary btn--lg")
+                                .child(icon("hand"))
+                                .child(span().text(t.hero_cta)),
                         )
                         .child(
                             btn(&ctx.home("tracks"), "btn--ghost btn--lg")
@@ -632,40 +641,199 @@ fn marquee(t: &Texts) -> Element {
 fn concept(t: &Texts) -> Element {
     section_el("concept", "concept").child(
         div()
-            .class("wrap concept__grid")
+            .class("wrap")
             .child(
                 div()
-                    .class("concept__text")
-                    .child(head(
-                        1,
-                        t.concept_label,
-                        t.concept_title,
-                        Some(t.concept_lead),
-                    ))
-                    .children(t.concept_text.iter().enumerate().map(|(i, text)| {
-                        p().class("concept__p")
+                    .class("concept__grid")
+                    .child(
+                        div()
+                            .class("concept__text")
+                            .child(head(
+                                1,
+                                t.concept_label,
+                                t.concept_title,
+                                Some(t.concept_lead),
+                            ))
+                            .children(t.concept_text.iter().enumerate().map(|(i, text)| {
+                                p().class("concept__p")
+                                    .attr("data-reveal", "")
+                                    .style(format!("--d:{}ms", 200 + i * 80))
+                                    .text(*text)
+                            })),
+                    )
+                    .child(div().class("stats").children(
+                        STATS.iter().zip(t.stats).enumerate().map(
+                            |(i, ((value, prefix), label))| {
+                                div()
+                                    .class("stat-card")
+                                    .attr("data-reveal", "")
+                                    .style(delay(i))
+                                    .child(
+                                        b().class("stat-card__value")
+                                            .attr("data-count", value.to_string())
+                                            .text(format!("{prefix}{value}")),
+                                    )
+                                    .child(span().class("stat-card__label").text(label))
+                            },
+                        ),
+                    )),
+            )
+            .child(
+                div().class("pillars").children(
+                    t.pillars
+                        .iter()
+                        .zip(["smile", "palette", "hand"])
+                        .enumerate()
+                        .map(|(i, ((title, text), ic))| {
+                            article()
+                                .class("pillar")
+                                .attr("data-reveal", "")
+                                .style(delay(i))
+                                .child(span().class("pillar__num").text(format!("{}", i + 1)))
+                                .child(div().class("pillar__icon").child(icon(ic)))
+                                .child(h3().text(*title))
+                                .child(p().text(*text))
+                        }),
+                ),
+            ),
+    )
+}
+
+/// Une liste cochée.
+fn ticks(class: &str, items: &[&'static str]) -> Element {
+    ul().class("ticks")
+        .class(class.to_owned())
+        .children(items.iter().enumerate().map(|(i, text)| {
+            li().attr("data-reveal", "")
+                .style(format!("--d:{}ms", (i % 6) * 50))
+                .child(span().class("ticks__mark").child(icon("check")))
+                .child(span().text(*text))
+        }))
+}
+
+/// Un bloc de la section accessibilité.
+fn panel(class: &str, ic: &str, title: &str, badge: Option<&str>, body: Vec<Node>) -> Element {
+    let mut header = div()
+        .class("panel__head")
+        .child(div().class("panel__icon").child(icon(ic)))
+        .child(h3().class("panel__title").text(title.to_owned()));
+    if let Some(badge) = badge {
+        header = header.child(span().class("badge").text(badge.to_owned()));
+    }
+    article()
+        .class("panel")
+        .class(class.to_owned())
+        .attr("data-reveal", "")
+        .child(header)
+        .children(body)
+}
+
+fn access(ctx: &Ctx<'_>) -> Element {
+    let t = ctx.t();
+    section_el("access", "access").child(
+        div()
+            .class("wrap")
+            .child(head(2, t.access_label, t.access_title, Some(t.access_lead)))
+            .child(
+                div()
+                    .class("access__grid")
+                    .child(
+                        article()
+                            .class("profile")
                             .attr("data-reveal", "")
-                            .style(format!("--d:{}ms", 200 + i * 80))
-                            .text(*text)
-                    })),
+                            .child(
+                                div()
+                                    .class("profile__head")
+                                    .child(
+                                        div()
+                                            .class("profile__thumb")
+                                            .attr("aria-hidden", "true")
+                                            .child(icon("hand")),
+                                    )
+                                    .child(
+                                        div()
+                                            .child(
+                                                span()
+                                                    .class("badge badge--ok")
+                                                    .child(icon("check"))
+                                                    .text(t.profile_badge),
+                                            )
+                                            .child(
+                                                h3().class("profile__title").text(t.profile_title),
+                                            )
+                                            .child(p().class("profile__sub").text(t.profile_sub)),
+                                    ),
+                            )
+                            .child(dl().class("profile__table").children(
+                                t.profile.iter().enumerate().map(|(i, (key, value))| {
+                                    div()
+                                        .class("profile__row")
+                                        .style(format!("--i:{i}"))
+                                        .child(dt().text(*key))
+                                        .child(dd().text(*value))
+                                }),
+                            )),
+                    )
+                    .child(panel(
+                        "panel--hand",
+                        "hand",
+                        t.onehand_title,
+                        None,
+                        vec![
+                            ticks("", &t.onehand).into(),
+                            p().class("panel__note").text(t.onehand_note).into(),
+                        ],
+                    )),
             )
             .child(
                 div()
-                    .class("stats")
-                    .children(STATS.iter().zip(t.stats).enumerate().map(
-                        |(i, ((value, prefix), label))| {
-                            div()
-                                .class("stat-card")
-                                .attr("data-reveal", "")
-                                .style(delay(i))
-                                .child(
-                                    b().class("stat-card__value")
-                                        .attr("data-count", value.to_string())
-                                        .text(format!("{prefix}{value}")),
-                                )
-                                .child(span().class("stat-card__label").text(label))
-                        },
+                    .class("ctl")
+                    .attr("data-reveal", "")
+                    .child(
+                        div()
+                            .class("ctl__head")
+                            .child(h3().class("ctl__title").text(t.ctl_title))
+                            .child(p().class("ctl__lead").text(t.ctl_lead)),
+                    )
+                    .child(island(
+                        "controls",
+                        ctx.lang().code(),
+                        crate::islands::controls,
                     )),
+            )
+            .child(
+                div()
+                    .class("access__cols")
+                    .child(panel(
+                        "panel--invert",
+                        "swap",
+                        t.invert_title,
+                        Some(t.invert_badge),
+                        vec![ticks("", &t.invert).into()],
+                    ))
+                    .child(panel(
+                        "panel--assist",
+                        "steer",
+                        t.assist_title,
+                        None,
+                        vec![
+                            ticks("", &t.assist).into(),
+                            p().class("panel__note").text(t.assist_goal).into(),
+                        ],
+                    ))
+                    .child(panel(
+                        "panel--senses",
+                        "eye",
+                        t.senses_title,
+                        None,
+                        vec![ticks("", &t.senses).into()],
+                    )),
+            )
+            .child(
+                p().class("access__tested")
+                    .attr("data-reveal", "")
+                    .child(icon("users"))
+                    .text(t.tested),
             ),
     )
 }
@@ -693,12 +861,26 @@ fn cards(class: &str, icons: &[&str], items: &[Card]) -> Element {
         )
 }
 
+/// Une rangée d'étiquettes.
+fn tag_row(items: &[&'static str], ic: &str) -> Element {
+    div()
+        .class("tags")
+        .attr("data-reveal", "")
+        .children(items.iter().enumerate().map(|(i, tag)| {
+            span()
+                .class("tag tag--big")
+                .style(format!("--i:{i}"))
+                .child(icon(ic))
+                .text(*tag)
+        }))
+}
+
 fn gameplay(t: &Texts) -> Element {
     section_el("gameplay", "gameplay").child(
         div()
             .class("wrap")
             .child(head(
-                2,
+                3,
                 t.gameplay_label,
                 t.gameplay_title,
                 Some(t.gameplay_lead),
@@ -711,7 +893,7 @@ fn race(t: &Texts) -> Element {
     section_el("race", "race").child(
         div()
             .class("wrap")
-            .child(head(3, t.race_label, t.race_title, Some(t.race_lead)))
+            .child(head(4, t.race_label, t.race_title, Some(t.race_lead)))
             .child(
                 div()
                     .class("race__frame")
@@ -780,7 +962,7 @@ fn items(t: &Texts) -> Element {
     section_el("items", "items").child(
         div()
             .class("wrap")
-            .child(head(4, t.items_label, t.items_title, Some(t.items_lead)))
+            .child(head(5, t.items_label, t.items_title, Some(t.items_lead)))
             .child(
                 div()
                     .class("items__grid")
@@ -800,15 +982,32 @@ fn items(t: &Texts) -> Element {
                     )),
             )
             .child(
+                h3().class("sub")
+                    .attr("data-reveal", "")
+                    .text(t.families_title),
+            )
+            .child(
                 div()
-                    .class("mystery")
-                    .attr("aria-hidden", "true")
-                    .children((0..5).map(|i| {
-                        span()
-                            .class("mystery__box")
-                            .style(format!("--i:{i}"))
-                            .text("?")
+                    .class("families")
+                    .children(t.families.iter().enumerate().map(|(i, f)| {
+                        div()
+                            .class("family")
+                            .attr("data-reveal", "")
+                            .style(delay(i))
+                            .child(
+                                span()
+                                    .class("mystery__box family__box")
+                                    .style(format!("--i:{i}"))
+                                    .text("?"),
+                            )
+                            .child(span().text(*f))
                     })),
+            )
+            .child(
+                p().class("note")
+                    .attr("data-reveal", "")
+                    .child(icon("eye"))
+                    .text(t.items_note),
             ),
     )
 }
@@ -817,7 +1016,7 @@ fn tracks(t: &Texts) -> Element {
     section_el("tracks", "tracks").child(
         div()
             .class("wrap")
-            .child(head(5, t.tracks_label, t.tracks_title, Some(t.tracks_lead)))
+            .child(head(6, t.tracks_label, t.tracks_title, Some(t.tracks_lead)))
             .child(
                 div()
                     .class("worlds")
@@ -859,14 +1058,7 @@ fn tracks(t: &Texts) -> Element {
                         },
                     )),
             )
-            .child(
-                div().class("tags").attr("data-reveal", "").children(
-                    t.tracks_tags
-                        .iter()
-                        .zip(["skull", "key", "gift"])
-                        .map(|(tag, i)| span().class("tag tag--big").child(icon(i)).text(*tag)),
-                ),
-            ),
+            .child(tag_row(&t.tracks_features, "spark")),
     )
 }
 
@@ -874,7 +1066,7 @@ fn crew(t: &Texts) -> Element {
     section_el("crew", "crew").child(
         div()
             .class("wrap")
-            .child(head(6, t.crew_label, t.crew_title, Some(t.crew_lead)))
+            .child(head(7, t.crew_label, t.crew_title, Some(t.crew_lead)))
             .child(
                 div()
                     .class("crew__grid")
@@ -903,7 +1095,8 @@ fn crew(t: &Texts) -> Element {
                                 .child(p().class("racer__text").text(text))
                         },
                     )),
-            ),
+            )
+            .child(tag_row(&t.crew_features, "star")),
     )
 }
 
@@ -912,30 +1105,28 @@ fn garage(ctx: &Ctx<'_>) -> Element {
     section_el("garage", "garage").child(
         div()
             .class("wrap")
-            .child(head(7, t.garage_label, t.garage_title, Some(t.garage_lead)))
+            .child(head(8, t.garage_label, t.garage_title, Some(t.garage_lead)))
             .child(div().class("garage").attr("data-reveal", "").child(island(
                 "garage",
                 ctx.lang().code(),
                 crate::islands::garage,
             )))
+            .child(ticks("checklist", &t.garage_list))
             .child(
-                ul().class("checklist")
-                    .children(t.garage_list.iter().enumerate().map(|(i, text)| {
-                        li().attr("data-reveal", "")
-                            .style(delay(i))
-                            .child(span().class("checklist__tick").text("✓"))
-                            .text(*text)
-                    })),
+                p().class("note note--fair")
+                    .attr("data-reveal", "")
+                    .child(icon("shield"))
+                    .text(t.garage_fair),
             ),
     )
 }
 
 fn modes(t: &Texts) -> Element {
-    let icons = ["trophy", "bolt", "users", "timer", "skull", "target"];
+    let icons = ["trophy", "users", "timer", "target", "flag", "lock"];
     section_el("modes", "modes").child(
         div()
             .class("wrap")
-            .child(head(8, t.modes_label, t.modes_title, Some(t.modes_lead)))
+            .child(head(9, t.modes_label, t.modes_title, Some(t.modes_lead)))
             .child(
                 div()
                     .class("modes__grid")
@@ -953,13 +1144,19 @@ fn modes(t: &Texts) -> Element {
                                 .child(span().class("mode__shine").attr("aria-hidden", "true"))
                         },
                     )),
+            )
+            .child(
+                p().class("note")
+                    .attr("data-reveal", "")
+                    .child(icon("hand"))
+                    .text(t.modes_note),
             ),
     )
 }
 
 fn progress(t: &Texts) -> Element {
     let icons = [
-        "star", "gift", "trophy", "chart", "sun", "ticket", "palette",
+        "smile", "flag", "map", "gift", "star", "sun", "chart", "palette",
     ];
     section_el("progress", "progress").child(
         div()
@@ -967,7 +1164,7 @@ fn progress(t: &Texts) -> Element {
             .child(
                 div()
                     .class("progress__intro")
-                    .child(head(9, t.prog_label, t.prog_title, Some(t.prog_lead)))
+                    .child(head(10, t.prog_label, t.prog_title, Some(t.prog_lead)))
                     .child(
                         div()
                             .class("level")
@@ -992,6 +1189,12 @@ fn progress(t: &Texts) -> Element {
                                         .map(|(i, r)| span().style(format!("--i:{i}")).text(*r)),
                                 ),
                             ),
+                    )
+                    .child(
+                        p().class("note note--fair")
+                            .attr("data-reveal", "")
+                            .child(icon("heart"))
+                            .text(t.prog_shop),
                     ),
             )
             .child(
@@ -1017,12 +1220,26 @@ fn progress(t: &Texts) -> Element {
     )
 }
 
+fn ideas(t: &Texts) -> Element {
+    let icons = [
+        "refresh", "rain", "cube", "spark", "phone", "film", "users", "pencil", "bolt", "save",
+    ];
+    section_el("ideas", "ideas").child(
+        div()
+            .class("wrap")
+            .child(head(11, t.ideas_label, t.ideas_title, Some(t.ideas_lead)))
+            .child(cards("cards--ideas", &icons, &t.ideas)),
+    )
+}
+
 fn art(t: &Texts) -> Element {
-    let icons = ["cube", "smile", "palette", "spark", "bolt", "phone", "eye"];
+    let icons = [
+        "cube", "sun", "spark", "smile", "palette", "bolt", "eye", "phone", "ear",
+    ];
     section_el("art", "art").child(
         div()
             .class("wrap")
-            .child(head(10, t.art_label, t.art_title, Some(t.art_lead)))
+            .child(head(12, t.art_label, t.art_title, Some(t.art_lead)))
             .child(
                 div().class("palette").attr("aria-hidden", "true").children(
                     [
@@ -1045,18 +1262,87 @@ fn tech(t: &Texts) -> Element {
     section_el("tech", "tech").child(
         div()
             .class("wrap")
-            .child(head(11, t.tech_label, t.tech_title, Some(t.tech_lead)))
+            .child(head(13, t.tech_label, t.tech_title, Some(t.tech_lead)))
             .child(dl().class("specs").children(t.tech.iter().enumerate().map(
                 |(i, (key, value))| {
                     div()
                         .class("spec")
-                        .class(if i == 2 { "spec--hot" } else { "" })
+                        .class(if i == 5 { "spec--hot" } else { "" })
                         .attr("data-reveal", "")
                         .style(format!("--d:{}ms", (i % 3) * 70))
                         .child(dt().text(*key))
                         .child(dd().text(*value))
                 },
-            ))),
+            )))
+            .child(
+                div()
+                    .class("v1")
+                    .attr("data-reveal", "")
+                    .child(
+                        h3().class("v1__title")
+                            .child(icon("rocket"))
+                            .text(t.v1_title),
+                    )
+                    .child(
+                        div()
+                            .class("v1__grid")
+                            .children(t.v1.iter().enumerate().map(|(i, (key, value))| {
+                                div()
+                                    .class("v1__cell")
+                                    .style(format!("--i:{i}"))
+                                    .child(b().text(*value))
+                                    .child(span().text(*key))
+                            })),
+                    )
+                    .child(p().class("v1__note").text(t.v1_note)),
+            ),
+    )
+}
+
+fn roadmap(t: &Texts) -> Element {
+    let icons = ["steer", "hand", "drift", "palette", "users", "rocket"];
+    section_el("roadmap", "roadmap").child(
+        div()
+            .class("wrap")
+            .child(head(14, t.road_label, t.road_title, Some(t.road_lead)))
+            .child(
+                ol().class("road-map")
+                    .children(t.road.iter().zip(icons).enumerate().map(
+                        |(i, ((title, text), ic))| {
+                            li().class("phase")
+                                .class(if i == 1 { "phase--hot" } else { "" })
+                                .attr("data-reveal", "")
+                                .style(delay(i))
+                                .child(
+                                    div()
+                                        .class("phase__flag")
+                                        .child(icon(ic))
+                                        .child(span().text(format!("{} {}", t.road_phase, i + 1))),
+                                )
+                                .child(h3().class("phase__title").text(*title))
+                                .child(p().class("phase__text").text(*text))
+                        },
+                    )),
+            ),
+    )
+}
+
+fn rules(t: &Texts) -> Element {
+    section_el("rules", "rules").child(
+        div()
+            .class("wrap")
+            .child(head(15, t.rules_label, t.rules_title, None))
+            .child(
+                ol().class("rules__list")
+                    .children(t.rules.iter().enumerate().map(|(i, rule)| {
+                        li().class("rule")
+                            .attr("data-reveal", "")
+                            .style(format!("--d:{}ms;--i:{i}", (i % 2) * 80))
+                            .child(span().class("rule__num").text(format!("{:02}", i + 1)))
+                            .child(span().class("rule__text").text(*rule))
+                            .child(span().class("rule__check").child(icon("check")))
+                    })),
+            ),
     )
 }
 
@@ -1067,7 +1353,7 @@ fn vision(t: &Texts) -> Element {
             .child(
                 p().class("eyebrow")
                     .attr("data-reveal", "")
-                    .child(span().class("eyebrow__num").text("12"))
+                    .child(span().class("eyebrow__num").text("16"))
                     .text(t.vision_label),
             )
             .child(
@@ -1094,7 +1380,7 @@ fn faq(t: &Texts) -> Element {
     section_el("faq", "faq").child(
         div()
             .class("wrap faq__inner")
-            .child(head(13, t.faq_label, t.faq_title, None))
+            .child(head(17, t.faq_label, t.faq_title, None))
             .child(
                 div()
                     .class("faq__list")
@@ -1149,9 +1435,9 @@ fn cta(ctx: &Ctx<'_>) -> Element {
                         .class("cta__actions")
                         .attr("data-reveal", "")
                         .child(
-                            btn(&ctx.home("garage"), "btn--primary btn--lg")
-                                .child(icon("palette"))
-                                .child(span().text(t.garage_title)),
+                            btn(&ctx.home("access"), "btn--primary btn--lg")
+                                .child(icon("hand"))
+                                .child(span().text(t.ctl_title)),
                         )
                         .child(
                             btn("#install", "btn--ghost btn--lg")
