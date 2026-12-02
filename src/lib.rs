@@ -6,6 +6,7 @@ pub mod data;
 pub mod i18n;
 pub mod icons;
 pub mod islands;
+pub mod kart3d;
 pub mod routes;
 
 #[cfg(not(target_arch = "wasm32"))]

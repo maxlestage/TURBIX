@@ -935,7 +935,7 @@ ol {
   display: grid;
   align-content: center;
   min-height: 100svh;
-  padding: calc(var(--nav) + 1.5rem) 0 170px;
+  padding: calc(var(--nav) + 1.5rem) 0 230px;
   overflow: hidden;
   isolation: isolate;
   --hero: 0;
@@ -1147,7 +1147,7 @@ ol {
   left: 0;
   right: 0;
   bottom: 0;
-  height: 110px;
+  height: 210px;
   overflow: hidden;
   background: linear-gradient(180deg, #2e2552, #1d1640);
   border-top: 6px solid #ffd23f;
@@ -3529,12 +3529,9 @@ ol {
     grid-row: 1 / span 2;
   }
 
-  .hero__scroll {
-    display: flex;
-  }
 
   .road {
-    height: 130px;
+    height: 250px;
   }
 
   .road__kart--hero {
@@ -3543,11 +3540,11 @@ ol {
   }
 
   .hero {
-    padding-bottom: 210px;
+    padding-bottom: 270px;
   }
 
   .hero__scroll {
-    bottom: 142px;
+    bottom: 262px;
   }
 }
 
@@ -5722,6 +5719,94 @@ ol {
   to {
     transform: translateX(480px);
   }
+}
+
+/* ===== Karts 3D ======================================================================== */
+
+/* Sans WebGL, un rendu du kart 3D tient la place. */
+.garage__kart:not(.is-3d) {
+  background: url("/assets/kart-3d.png") center / contain no-repeat;
+}
+
+.kart3d {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.road__canvas {
+  position: absolute;
+  inset: 0;
+}
+
+.road.is-3d {
+  background: none;
+  border-top: 0;
+  box-shadow: none;
+}
+
+.road.is-3d .road__lines,
+.road.is-3d .speedline {
+  display: none;
+}
+
+.garage__kart {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  animation: none;
+}
+
+.garage__canvas {
+  touch-action: pan-y;
+  cursor: grab;
+}
+
+.garage__canvas:active {
+  cursor: grabbing;
+}
+
+.garage__stage {
+  min-height: 300px;
+}
+
+.ctl__canvas {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+}
+
+.nf__kart {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  animation: crash-3d 3s var(--smooth) infinite;
+}
+
+@keyframes crash-3d {
+  0%,
+  100% {
+    transform: translateX(-12%) rotate(0);
+  }
+
+  45% {
+    transform: translateX(6%) rotate(0);
+  }
+
+  55% {
+    transform: translateX(2%) rotate(-8deg);
+  }
+}
+
+.nf__stage {
+  width: min(340px, 86vw);
+  height: 220px;
+}
+
+.nf__cone {
+  z-index: 1;
 }
 
 /* ----- Mouvement réduit --------------------------------------------------------------- */

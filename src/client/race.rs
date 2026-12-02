@@ -1,104 +1,396 @@
-//! La course miniature : cinq karts sur un circuit dessiné dans un `<canvas>`, avec
-//! dérapages, étincelles, fumée, boîtes mystère qui tournent et un turbo à chaque appui.
-//! Tout est calculé en Rust ; l'animation s'arrête quand la course n'est pas à l'écran.
+//! La course miniature, en 3D : cinq karts sur un circuit avec vibreurs, lac, arbres,
+//! tribune, plaques turbo et boîtes mystère, filmés par une caméra qui suit le joueur.
+//! Un appui déclenche un turbo. Tout est calculé en Rust et dessiné en WebGL 2 ;
+//! l'animation s'arrête quand la course n'est pas à l'écran.
 
-use std::cell::{Cell, RefCell};
-use std::f64::consts::{PI, TAU};
+use std::cell::RefCell;
+use std::f32::consts::{PI, TAU};
 use std::rc::Rc;
 
+use paquets::scene::*;
 use wasm_bindgen::JsCast;
-use wasm_bindgen::prelude::*;
-use web_sys::{
-    CanvasRenderingContext2d, HtmlCanvasElement, HtmlElement, IntersectionObserver,
-    IntersectionObserverEntry,
-};
+use web_sys::HtmlElement;
 
-use super::{all, document, on, reduced_motion, request_frame};
+use super::three::{on_screen, renderer, studio_lights};
+use super::{all, document, on, reduced_motion};
+use crate::kart3d::{self, Builder, Kart, Look};
 
-const W: f64 = 960.0;
-const H: f64 = 600.0;
 const SAMPLES: usize = 480;
 const LAPS: u32 = 3;
-const ROAD: f64 = 74.0;
+/// La demi-largeur de la piste, en mètres.
+const ROAD: f32 = 3.4;
 
-struct Kart {
-    color: &'static str,
-    helmet: &'static str,
-    /// Position sur le circuit, en tours (1.5 = mi-chemin du deuxième tour).
-    s: f64,
-    /// Vitesse de base, en tours par seconde.
-    speed: f64,
-    /// Décalage latéral sur la piste.
-    lane: f64,
-    phase: f64,
+/// Le tracé, une boucle en forme de haricot d'environ 80 × 50 m.
+fn track() -> Vec<Vector3> {
+    (0..SAMPLES)
+        .map(|i| {
+            let a = i as f32 / SAMPLES as f32 * TAU;
+            let x = 30.0 * a.cos() * (1.0 + 0.12 * (2.0 * a).sin());
+            let z = 17.0 * a.sin() * (1.0 + 0.16 * (3.0 * a).cos()) - 2.5 * (2.0 * a).cos();
+            Vector3::new(x, 0.0, z)
+        })
+        .collect()
+}
+
+struct Racer {
+    kart: Kart,
+    /// La position sur le circuit, en tours.
+    s: f32,
+    /// La vitesse de base, en tours par seconde.
+    speed: f32,
+    lane: f32,
+    phase: f32,
     player: bool,
+    /// Le cap affiché, lissé (radians).
+    yaw: f32,
 }
 
 struct Particle {
-    x: f64,
-    y: f64,
-    vx: f64,
-    vy: f64,
-    life: f64,
-    max: f64,
-    size: f64,
-    color: &'static str,
+    mesh: ObjectId,
+    pos: Vector3,
+    vel: Vector3,
+    life: f32,
+    max: f32,
 }
 
 struct Race {
-    points: Vec<(f64, f64)>,
-    karts: Vec<Kart>,
+    scene: Scene,
+    points: Vec<Vector3>,
+    racers: Vec<Racer>,
     particles: Vec<Particle>,
-    boxes: Vec<(f64, f64)>,
-    boost: f64,
-    shake: f64,
-    time: f64,
+    next: usize,
+    boxes: Vec<(ObjectId, f32, f32)>,
+    pads: Vec<ObjectId>,
+    camera: PerspectiveCamera,
+    cam_pos: Vector3,
+    boost: f32,
+    time: f32,
     lap: u32,
     position: usize,
     seed: u32,
 }
 
-/// Le tracé : une boucle en forme de haricot.
-fn track() -> Vec<(f64, f64)> {
-    (0..SAMPLES)
-        .map(|i| {
-            let a = i as f64 / SAMPLES as f64 * TAU;
-            let x = W / 2.0 + 360.0 * a.cos() * (1.0 + 0.12 * (2.0 * a).sin());
-            let y =
-                H / 2.0 + 205.0 * a.sin() * (1.0 + 0.16 * (3.0 * a).cos()) - 30.0 * (2.0 * a).cos();
-            (x, y)
-        })
-        .collect()
-}
-
 impl Race {
     fn new() -> Race {
-        let karts = [
-            ("#ff2e88", "#ffd23f", 0.205, 0.0, true),
-            ("#2fb8ff", "#ffffff", 0.2, -18.0, false),
-            ("#ffd23f", "#2b2d42", 0.198, 18.0, false),
-            ("#c6ff3d", "#1b1446", 0.196, -6.0, false),
-            ("#9b5cff", "#4de8ff", 0.194, 10.0, false),
+        let mut scene = Scene::new();
+        scene.background = Some(Color::hex(0x7ec8ff));
+        studio_lights(&mut scene, Vector3::new(20.0, 40.0, 14.0), 22.0);
+        let points = track();
+
+        // L'herbe, la piste, les vibreurs, la ligne centrale.
+        let grass = scene.add(Mesh::new(
+            BoxGeometry::new(160.0, 0.2, 120.0),
+            MeshStandardMaterial::new().color(0x2fb35a).roughness(1.0),
+        ));
+        scene[grass].position.y = -0.1;
+        scene[grass].receive_shadow = true;
+        let mut road = Builder::new();
+        road.ribbon(&points, -ROAD, ROAD, 0.01, |_| true);
+        let id = scene.add(Mesh::new(
+            road.build(),
+            MeshStandardMaterial::new().color(0x3a3357).roughness(0.9),
+        ));
+        scene[id].receive_shadow = true;
+        for (color, parity) in [(0xff3d3d, 0usize), (0xffffff, 1)] {
+            let mut curb = Builder::new();
+            for (a, b) in [(-ROAD - 0.7, -ROAD), (ROAD, ROAD + 0.7)] {
+                curb.ribbon(&points, a, b, 0.04, |i| (i / 4) % 2 == parity);
+            }
+            let id = scene.add(Mesh::new(
+                curb.build(),
+                MeshStandardMaterial::new().color(color).roughness(0.6),
+            ));
+            scene[id].receive_shadow = true;
+        }
+        let mut line = Builder::new();
+        line.ribbon(&points, -0.08, 0.08, 0.03, |i| (i / 3) % 2 == 0);
+        scene.add(Mesh::new(
+            line.build(),
+            MeshBasicMaterial::new().color(0xe8e4ff),
+        ));
+        // La ligne d'arrivée en damier.
+        for (color, parity) in [(0x140a33, 0usize), (0xffffff, 1)] {
+            let mut checker = Builder::new();
+            for tile in 0..8 {
+                let from = -ROAD + tile as f32 * ROAD / 4.0;
+                checker.ribbon(&points, from, from + ROAD / 4.0, 0.035, |i| {
+                    i < 2 && (i + tile) % 2 == parity
+                });
+            }
+            scene.add(Mesh::new(
+                checker.build(),
+                MeshStandardMaterial::new().color(color).roughness(0.7),
+            ));
+        }
+        // Le portique de départ.
+        let n0 = points[1] - points[SAMPLES - 1];
+        let side = Vector3::new(-n0.z, 0.0, n0.x).normalize();
+        let mut gate = Builder::new();
+        for k in [-1.0f32, 1.0] {
+            let foot = points[0] + side * (k * (ROAD + 1.0));
+            gate.tube(foot, foot + Vector3::new(0.0, 4.2, 0.0), 0.18, 10);
+        }
+        gate.tube(
+            points[0] + side * (-(ROAD + 1.0)) + Vector3::new(0.0, 4.2, 0.0),
+            points[0] + side * (ROAD + 1.0) + Vector3::new(0.0, 4.2, 0.0),
+            0.35,
+            12,
+        );
+        let id = scene.add(Mesh::new(
+            gate.build(),
+            MeshStandardMaterial::new()
+                .color(0xff2e88)
+                .roughness(0.4)
+                .emissive(0x3a0820),
+        ));
+        scene[id].cast_shadow = true;
+
+        // Le lac au milieu, les arbres et la tribune.
+        let lake = scene.add(Mesh::new(
+            CylinderGeometry::new(11.0, 11.0, 0.05, 48),
+            MeshStandardMaterial::new()
+                .color(0x2fb8ff)
+                .roughness(0.15)
+                .metalness(0.2),
+        ));
+        scene[lake].scale = Vector3::new(1.0, 1.0, 0.42);
+        scene[lake].position.y = 0.02;
+        let mut trunks = Builder::new();
+        let mut leaves = Builder::new();
+        let mut rng = 11u32;
+        let mut random = move || {
+            rng ^= rng << 13;
+            rng ^= rng >> 17;
+            rng ^= rng << 5;
+            (rng % 10_000) as f32 / 10_000.0
+        };
+        let mut placed = 0;
+        while placed < 46 {
+            let x = random() * 140.0 - 70.0;
+            let z = random() * 100.0 - 50.0;
+            let p = Vector3::new(x, 0.0, z);
+            let near = points
+                .iter()
+                .step_by(4)
+                .any(|q| (*q - p).length() < ROAD + 3.5);
+            let in_lake = (x / 11.0).powi(2) + (z / 4.6).powi(2) < 1.3;
+            if near || in_lake {
+                continue;
+            }
+            let h = 1.6 + random() * 1.6;
+            trunks.tube(p, p + Vector3::new(0.0, h, 0.0), 0.22, 7);
+            let r = 1.2 + random() * 0.9;
+            leaves.sphere(
+                p + Vector3::new(0.0, h + r * 0.6, 0.0),
+                r,
+                Vector3::new(1.0, 1.1, 1.0),
+                10,
+            );
+            leaves.sphere(
+                p + Vector3::new(0.4, h + r * 1.2, 0.2),
+                r * 0.6,
+                Vector3::new(1.0, 1.0, 1.0),
+                8,
+            );
+            placed += 1;
+        }
+        let id = scene.add(Mesh::new(
+            trunks.build(),
+            MeshStandardMaterial::new().color(0x8a5a3c).roughness(0.9),
+        ));
+        scene[id].cast_shadow = true;
+        let id = scene.add(Mesh::new(
+            leaves.build(),
+            MeshStandardMaterial::new().color(0x1f9a4c).roughness(0.85),
+        ));
+        scene[id].cast_shadow = true;
+        // La tribune, le long de la ligne droite de départ, et son public coloré.
+        let stand_at = points[0] + side * (ROAD + 6.0);
+        let mut stand = Builder::new();
+        let mut crowd = Builder::new();
+        for step in 0..4 {
+            let c = stand_at
+                + side * (step as f32 * 1.2)
+                + Vector3::new(0.0, 0.4 + step as f32 * 0.8, 0.0);
+            let along = (points[6] - points[0]).normalize();
+            for k in -6..=6 {
+                let at = c + along * (k as f32 * 1.4);
+                stand.cuboid(at, Vector3::new(0.7, 0.4 + step as f32 * 0.4, 0.6), 0.0);
+                crowd.sphere(
+                    at + Vector3::new(0.0, 0.85 + step as f32 * 0.4, 0.0),
+                    0.32,
+                    Vector3::new(1.0, 1.0, 1.0),
+                    6,
+                );
+            }
+        }
+        let id = scene.add(Mesh::new(
+            stand.build(),
+            MeshStandardMaterial::new().color(0x7b5cff).roughness(0.6),
+        ));
+        scene[id].cast_shadow = true;
+        scene.add(Mesh::new(
+            crowd.build(),
+            MeshStandardMaterial::new()
+                .color(0xffd23f)
+                .roughness(0.6)
+                .emissive(0x2a2000),
+        ));
+
+        // Les plaques turbo.
+        let at = |s: f32| {
+            let i = (s.rem_euclid(1.0) * SAMPLES as f32) as usize % SAMPLES;
+            let d = points[(i + 1) % SAMPLES] - points[i];
+            (points[i], d.z.atan2(d.x))
+        };
+        let mut pads = Vec::new();
+        for s in [0.3f32, 0.8] {
+            let (p, a) = at(s);
+            let pad = scene.add(Group::new());
+            scene[pad].position = p + Vector3::new(0.0, 0.05, 0.0);
+            scene[pad].rotation.y = -a;
+            for k in 0..3 {
+                let mut chevron = Builder::new();
+                let x = k as f32 * 1.1 - 1.1;
+                chevron.cuboid(
+                    Vector3::new(x, 0.0, 0.6),
+                    Vector3::new(0.5, 0.02, 0.12),
+                    0.0,
+                );
+                chevron.cuboid(
+                    Vector3::new(x, 0.0, -0.6),
+                    Vector3::new(0.5, 0.02, 0.12),
+                    0.0,
+                );
+                let id = scene.add_to(
+                    pad,
+                    Mesh::new(chevron.build(), MeshBasicMaterial::new().color(0x2fe6ff)),
+                );
+                scene[id].rotation.y = 0.0;
+            }
+            pads.push(pad);
+        }
+        // Les boîtes mystère, qui tournent au-dessus de la piste.
+        let mut boxes = Vec::new();
+        for s in [0.18f32, 0.43, 0.68, 0.9] {
+            let (p, _) = at(s);
+            let id = scene.add(Mesh::new(
+                BoxGeometry::new(1.0, 1.0, 1.0),
+                MeshStandardMaterial::new()
+                    .color(0xff2e88)
+                    .roughness(0.3)
+                    .emissive(0x401030),
+            ));
+            scene[id].position = p + Vector3::new(0.0, 1.0, 0.0);
+            scene[id].cast_shadow = true;
+            boxes.push((id, s, 0.0));
+        }
+
+        // Les karts : le joueur (rose) et quatre rivaux.
+        let racers = [
+            (
+                0xff2e88,
+                0.205,
+                0.0,
+                true,
+                Look {
+                    spoiler: 1,
+                    ..Look::default()
+                },
+            ),
+            (
+                0x2fb8ff,
+                0.2,
+                -1.6,
+                false,
+                Look {
+                    body: 2,
+                    spoiler: 2,
+                    ..Look::default()
+                },
+            ),
+            (
+                0xffd23f,
+                0.198,
+                1.6,
+                false,
+                Look {
+                    body: 1,
+                    wheels: 1,
+                    ..Look::default()
+                },
+            ),
+            (
+                0xc6ff3d,
+                0.196,
+                -0.6,
+                false,
+                Look {
+                    wheels: 2,
+                    spoiler: 1,
+                    ..Look::default()
+                },
+            ),
+            (
+                0x9b5cff,
+                0.194,
+                0.9,
+                false,
+                Look {
+                    body: 2,
+                    ..Look::default()
+                },
+            ),
         ]
-        .iter()
+        .into_iter()
         .enumerate()
-        .map(|(i, &(color, helmet, speed, lane, player))| Kart {
-            color,
-            helmet,
-            s: -(i as f64) * 0.025,
-            speed,
-            lane,
-            phase: i as f64 * 1.7,
-            player,
+        .map(|(i, (color, speed, lane, player, look))| {
+            let kart = kart3d::build(&mut scene, color, look, if player { 16 } else { 10 });
+            Racer {
+                kart,
+                s: -(i as f32) * 0.012,
+                speed: speed * 0.62,
+                lane,
+                phase: i as f32 * 1.7,
+                player,
+                yaw: 0.0,
+            }
         })
         .collect();
+
+        // Une réserve de particules (étincelles, fumée, confettis).
+        let particles = (0..48)
+            .map(|k| {
+                let mesh = scene.add(Mesh::new(
+                    SphereGeometry::new(0.12, 6, 4),
+                    MeshBasicMaterial::new().color(match k % 3 {
+                        0 => 0xffd23f,
+                        1 => 0xff8a1f,
+                        _ => 0x2fe6ff,
+                    }),
+                ));
+                scene[mesh].visible = false;
+                Particle {
+                    mesh,
+                    pos: Vector3::ZERO,
+                    vel: Vector3::ZERO,
+                    life: 1.0,
+                    max: 1.0,
+                }
+            })
+            .collect();
+
         Race {
-            points: track(),
-            karts,
-            particles: Vec::new(),
-            boxes: vec![(0.18, 0.0), (0.43, 0.0), (0.68, 0.0), (0.9, 0.0)],
+            scene,
+            points,
+            racers,
+            particles,
+            next: 0,
+            boxes,
+            pads,
+            camera: PerspectiveCamera::new(58.0, 0.0, 0.1, 300.0),
+            cam_pos: Vector3::new(0.0, 30.0, 40.0),
             boost: 0.0,
-            shake: 0.0,
             time: 0.0,
             lap: 1,
             position: 1,
@@ -106,29 +398,28 @@ impl Race {
         }
     }
 
-    fn random(&mut self) -> f64 {
+    fn random(&mut self) -> f32 {
         self.seed ^= self.seed << 13;
         self.seed ^= self.seed >> 17;
         self.seed ^= self.seed << 5;
-        f64::from(self.seed % 10_000) / 10_000.0
+        (self.seed % 10_000) as f32 / 10_000.0
     }
 
     /// Le point du circuit et sa direction pour une position `s` (en tours).
-    fn at(&self, s: f64) -> (f64, f64, f64) {
-        let f = s.rem_euclid(1.0) * SAMPLES as f64;
+    fn at(&self, s: f32) -> (Vector3, f32) {
+        let f = s.rem_euclid(1.0) * SAMPLES as f32;
         let i = f.floor() as usize % SAMPLES;
         let j = (i + 1) % SAMPLES;
         let t = f - f.floor();
-        let (x0, y0) = self.points[i];
-        let (x1, y1) = self.points[j];
-        let angle = (y1 - y0).atan2(x1 - x0);
-        (x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, angle)
+        let (a, b) = (self.points[i], self.points[j]);
+        let d = b - a;
+        (a.lerp(b, t), d.z.atan2(d.x))
     }
 
-    /// La courbure (le virage) autour de `s` : l'écart d'angle sur un court tronçon.
-    fn turn(&self, s: f64) -> f64 {
-        let (_, _, a) = self.at(s - 0.01);
-        let (_, _, b) = self.at(s + 0.01);
+    /// Le virage autour de `s` : l'écart de cap sur un court tronçon.
+    fn turn(&self, s: f32) -> f32 {
+        let (_, a) = self.at(s - 0.01);
+        let (_, b) = self.at(s + 0.01);
         let mut d = b - a;
         while d > PI {
             d -= TAU;
@@ -139,377 +430,202 @@ impl Race {
         d
     }
 
-    fn step(&mut self, dt: f64) {
+    fn emit(&mut self, pos: Vector3, vel: Vector3, life: f32) {
+        let k = self.next % self.particles.len();
+        self.next += 1;
+        let p = &mut self.particles[k];
+        p.pos = pos;
+        p.vel = vel;
+        p.life = 0.0;
+        p.max = life;
+    }
+
+    fn step(&mut self, dt: f32) {
         self.time += dt;
         self.boost = (self.boost - dt).max(0.0);
-        self.shake = (self.shake - dt * 3.0).max(0.0);
-        let boosting = self.boost > 0.0;
-        for k in 0..self.karts.len() {
-            let (s, base, player, phase) = {
-                let kart = &self.karts[k];
-                (kart.s, kart.speed, kart.player, kart.phase)
+        let t = self.time;
+        for k in 0..self.racers.len() {
+            let (s, base, player, phase, lane) = {
+                let r = &self.racers[k];
+                (r.s, r.speed, r.player, r.phase, r.lane)
             };
             let turn = self.turn(s).abs();
-            let wobble = 1.0 + 0.06 * (self.time * 0.9 + phase).sin();
+            let wobble = 1.0 + 0.06 * (t * 0.9 + phase).sin();
             let mut speed = base * wobble * (1.0 - turn * 0.9);
-            if player && boosting {
+            if player && self.boost > 0.0 {
                 speed *= 1.55;
             }
-            self.karts[k].s += speed * dt;
-            let s = self.karts[k].s;
-            let (x, y, angle) = self.at(s);
-            let lane = self.karts[k].lane;
-            let (nx, ny) = (-(angle.sin()), angle.cos());
-            let (x, y) = (x + nx * lane, y + ny * lane);
-            // Les étincelles du dérapage dans les virages serrés, la fumée sinon.
-            if turn > 0.06 && self.random() < 0.7 {
-                let colors = ["#ffd23f", "#ff8a1f", "#2fe6ff"];
-                let color = colors[(self.random() * 3.0) as usize % 3];
+            self.racers[k].s += speed * dt;
+            let s = self.racers[k].s;
+            let (p, a) = self.at(s);
+            let side = Vector3::new(-a.sin(), 0.0, a.cos());
+            let pos = p + side * lane;
+            let heading = Vector3::new(a.cos(), 0.0, a.sin());
+            // Le cap visible dérape un peu dans les virages.
+            let drift = self.turn(s) * 2.4;
+            let target = -a - drift;
+            let mut dy = target - self.racers[k].yaw;
+            while dy > PI {
+                dy -= TAU;
+            }
+            while dy < -PI {
+                dy += TAU;
+            }
+            self.racers[k].yaw += dy * (dt * 8.0).min(1.0);
+            let racer = &self.racers[k];
+            let (root, body, driver) = (racer.kart.root, racer.kart.body, racer.kart.driver);
+            let yaw = racer.yaw;
+            self.scene[root].position = pos;
+            self.scene[root].rotation.y = yaw;
+            self.scene[body].position.y = (t * 24.0 + phase).sin() * 0.012;
+            self.scene[body].rotation.x = drift * 0.15;
+            self.scene[driver].rotation.x = drift * 0.2;
+            racer.kart.spin(&mut self.scene, s * 900.0);
+            racer.kart.steer(&mut self.scene, drift.clamp(-0.5, 0.5));
+            let boosting = player && self.boost > 0.0;
+            racer.kart.set_fx_visible(&mut self.scene, boosting);
+            racer.kart.animate_fx(&mut self.scene, t);
+            // Les étincelles du dérapage.
+            if turn > 0.06 && self.random() < 0.5 {
                 let (r1, r2) = (self.random(), self.random());
-                self.particles.push(Particle {
-                    x: x - angle.cos() * 16.0,
-                    y: y - angle.sin() * 16.0,
-                    vx: (r1 - 0.5) * 140.0 - angle.cos() * 60.0,
-                    vy: (r2 - 0.5) * 140.0 - angle.sin() * 60.0,
-                    life: 0.0,
-                    max: 0.35,
-                    size: 2.5,
-                    color,
-                });
-            } else if self.random() < 0.18 {
+                let back = pos - heading * 0.9 + Vector3::new(0.0, 0.15, 0.0);
+                self.emit(
+                    back + side * ((r1 - 0.5) * 1.2),
+                    Vector3::new((r1 - 0.5) * 3.0, 2.0 + r2 * 2.0, (r2 - 0.5) * 3.0)
+                        - heading * 4.0,
+                    0.45,
+                );
+            }
+            if boosting {
                 let r = self.random();
-                self.particles.push(Particle {
-                    x: x - angle.cos() * 18.0,
-                    y: y - angle.sin() * 18.0,
-                    vx: -angle.cos() * 20.0,
-                    vy: -angle.sin() * 20.0 - 10.0,
-                    life: 0.0,
-                    max: 0.7 + r * 0.4,
-                    size: 6.0,
-                    color: "rgba(255,255,255,.5)",
-                });
+                self.emit(
+                    pos - heading * 1.2 + Vector3::new(0.0, 0.5, 0.0),
+                    heading * -8.0 + Vector3::new(0.0, r * 2.0, 0.0),
+                    0.3,
+                );
             }
-            if player && boosting {
-                for _ in 0..3 {
-                    let (r1, r2) = (self.random(), self.random());
-                    self.particles.push(Particle {
-                        x: x - angle.cos() * 20.0,
-                        y: y - angle.sin() * 20.0,
-                        vx: -angle.cos() * 160.0 + (r1 - 0.5) * 60.0,
-                        vy: -angle.sin() * 160.0 + (r2 - 0.5) * 60.0,
-                        life: 0.0,
-                        max: 0.3,
-                        size: 5.0,
-                        color: if r1 > 0.5 { "#ff8a1f" } else { "#ffd23f" },
-                    });
-                }
-            }
-            // Une boîte mystère ramassée disparaît puis revient.
+            // Une boîte mystère ramassée éclate puis revient.
             for b in 0..self.boxes.len() {
-                let (pos, gone) = self.boxes[b];
-                if gone <= 0.0 && (s.rem_euclid(1.0) - pos).abs() < 0.004 && lane.abs() < 12.0 {
-                    self.boxes[b].1 = 2.5;
-                    let (bx, by, _) = self.at(pos);
-                    for i in 0..14 {
-                        let a = i as f64 / 14.0 * TAU;
-                        self.particles.push(Particle {
-                            x: bx,
-                            y: by,
-                            vx: a.cos() * 120.0,
-                            vy: a.sin() * 120.0,
-                            life: 0.0,
-                            max: 0.5,
-                            size: 3.5,
-                            color: ["#ff2e88", "#ffd23f", "#2fe6ff", "#c6ff3d"][i % 4],
-                        });
+                let (id, bs, gone) = self.boxes[b];
+                if gone <= 0.0 && (s.rem_euclid(1.0) - bs).abs() < 0.003 && lane.abs() < 1.2 {
+                    self.boxes[b].2 = 2.5;
+                    self.scene[id].visible = false;
+                    let center = self.scene[id].position;
+                    for i in 0..12 {
+                        let a = i as f32 / 12.0 * TAU;
+                        self.emit(center, Vector3::new(a.cos() * 6.0, 4.0, a.sin() * 6.0), 0.6);
                     }
                 }
             }
         }
         for b in &mut self.boxes {
-            b.1 = (b.1 - dt).max(0.0);
+            b.2 = (b.2 - dt).max(0.0);
+        }
+        for (k, &(id, _, gone)) in self.boxes.iter().enumerate() {
+            let o = &mut self.scene[id];
+            o.visible = gone <= 0.0;
+            o.rotation.y = t * 1.8 + k as f32;
+            o.rotation.x = t * 1.2;
+            o.position.y = 1.1 + (t * 3.0 + k as f32).sin() * 0.2;
+            let hue = (t * 0.25 + k as f32 * 0.25).fract();
+            if let Some(mesh) = o.mesh_mut() {
+                mesh.material.surface_mut().color = Color::hex(hsl(hue));
+            }
+        }
+        for &pad in &self.pads {
+            let glow = 0.6 + 0.4 * (t * 8.0).sin();
+            self.scene[pad].scale = Vector3::new(1.0, 1.0, 0.85 + glow * 0.15);
         }
         for p in &mut self.particles {
             p.life += dt;
-            p.x += p.vx * dt;
-            p.y += p.vy * dt;
-            p.vx *= 0.96;
-            p.vy *= 0.96;
-        }
-        self.particles.retain(|p| p.life < p.max);
-        if self.particles.len() > 600 {
-            let extra = self.particles.len() - 600;
-            self.particles.drain(..extra);
+            let alive = p.life < p.max;
+            p.vel += Vector3::new(0.0, -9.0 * dt, 0.0);
+            p.pos += p.vel * dt;
+            let o = &mut self.scene[p.mesh];
+            o.visible = alive;
+            if alive {
+                o.position = p.pos;
+                let s = 1.0 - p.life / p.max;
+                o.scale = Vector3::new(s, s, s);
+            }
         }
         // Après trois tours, tout le monde repart : la course boucle.
-        let leader = self.karts.iter().map(|k| k.s).fold(f64::MIN, f64::max);
-        if leader >= f64::from(LAPS) {
-            for (i, kart) in self.karts.iter_mut().enumerate() {
-                kart.s = -(i as f64) * 0.025;
+        let leader = self.racers.iter().map(|r| r.s).fold(f32::MIN, f32::max);
+        if leader >= LAPS as f32 {
+            for (i, r) in self.racers.iter_mut().enumerate() {
+                r.s = -(i as f32) * 0.012;
             }
         }
-        let player = self.karts.iter().find(|k| k.player).map_or(0.0, |k| k.s);
+        let player = self.racers.iter().find(|r| r.player).map_or(0.0, |r| r.s);
         self.lap = (player.max(0.0).floor() as u32 + 1).min(LAPS);
         self.position = 1 + self
-            .karts
+            .racers
             .iter()
-            .filter(|k| !k.player && k.s > player)
+            .filter(|r| !r.player && r.s > player)
             .count();
-    }
 
-    fn draw(&self, ctx: &CanvasRenderingContext2d) {
-        ctx.save();
-        if self.shake > 0.0 {
-            let a = self.shake * 6.0;
-            let _ = ctx.translate((self.time * 90.0).sin() * a, (self.time * 70.0).cos() * a);
+        // La caméra suit le joueur, derrière et au-dessus.
+        if let Some(r) = self.racers.iter().find(|r| r.player) {
+            let (p, a) = self.at(r.s);
+            let side = Vector3::new(-a.sin(), 0.0, a.cos());
+            let at = p + side * r.lane;
+            let heading = Vector3::new(a.cos(), 0.0, a.sin());
+            let wanted = at - heading * 7.5 + Vector3::new(0.0, 3.4, 0.0);
+            self.cam_pos = self.cam_pos.lerp(wanted, (dt * 3.0).min(1.0));
+            self.camera.position = self.cam_pos;
+            self.camera
+                .look_at(at + heading * 3.0 + Vector3::new(0.0, 0.8, 0.0));
+            self.camera.fov = 58.0
+                + if self.boost > 0.0 {
+                    10.0 * (self.boost / 1.4).min(1.0)
+                } else {
+                    0.0
+                };
         }
-        // L'herbe, à rayures.
-        ctx.set_fill_style_str("#2bb35a");
-        ctx.fill_rect(-20.0, -20.0, W + 40.0, H + 40.0);
-        ctx.set_fill_style_str("#33c466");
-        let mut x = -20.0;
-        while x < W + 20.0 {
-            ctx.fill_rect(x, -20.0, 40.0, H + 40.0);
-            x += 80.0;
-        }
-        // Les arbres et le lac, au milieu.
-        ctx.set_fill_style_str("#2fb8ff");
-        ellipse(ctx, W / 2.0, H / 2.0, 120.0, 54.0);
-        ctx.set_fill_style_str("rgba(255,255,255,.35)");
-        ellipse(ctx, W / 2.0 - 30.0, H / 2.0 - 12.0, 40.0, 8.0);
-        for &(tx, ty, r) in &[
-            (60.0, 60.0, 26.0),
-            (900.0, 70.0, 30.0),
-            (70.0, 540.0, 28.0),
-            (890.0, 530.0, 24.0),
-            (480.0, 40.0, 20.0),
-            (480.0, 565.0, 22.0),
-            (330.0, 300.0, 18.0),
-            (630.0, 300.0, 18.0),
-        ] {
-            let sway = (self.time * 1.5 + tx).sin() * 2.0;
-            ctx.set_fill_style_str("rgba(0,0,0,.18)");
-            ellipse(ctx, tx + 6.0, ty + 8.0, r, r * 0.8);
-            ctx.set_fill_style_str("#1d8a44");
-            circle(ctx, tx + sway, ty, r);
-            ctx.set_fill_style_str("#27a653");
-            circle(ctx, tx + sway - r * 0.3, ty - r * 0.3, r * 0.55);
-        }
-        // La piste : bordures rouges et blanches, asphalte, ligne centrale.
-        self.path(ctx, 0.0);
-        ctx.set_line_join("round");
-        ctx.set_line_width(ROAD + 16.0);
-        ctx.set_stroke_style_str("#ffffff");
-        ctx.stroke();
-        let dash = js_sys::Array::of2(&JsValue::from_f64(22.0), &JsValue::from_f64(22.0));
-        let _ = ctx.set_line_dash(&dash);
-        ctx.set_stroke_style_str("#ff3d3d");
-        ctx.stroke();
-        let _ = ctx.set_line_dash(&js_sys::Array::new());
-        ctx.set_line_width(ROAD);
-        ctx.set_stroke_style_str("#3a3357");
-        ctx.stroke();
-        let dash = js_sys::Array::of2(&JsValue::from_f64(18.0), &JsValue::from_f64(20.0));
-        let _ = ctx.set_line_dash(&dash);
-        ctx.set_line_dash_offset(-self.time * 40.0);
-        ctx.set_line_width(3.0);
-        ctx.set_stroke_style_str("rgba(255,255,255,.35)");
-        ctx.stroke();
-        let _ = ctx.set_line_dash(&js_sys::Array::new());
-        // La ligne d'arrivée en damier.
-        let (sx, sy, sa) = self.at(0.0);
-        ctx.save();
-        let _ = ctx.translate(sx, sy);
-        let _ = ctx.rotate(sa);
-        for row in 0..2 {
-            for col in 0..8 {
-                let white = (row + col) % 2 == 0;
-                ctx.set_fill_style_str(if white { "#ffffff" } else { "#140a33" });
-                ctx.fill_rect(
-                    -8.0 + f64::from(row) * 8.0,
-                    -ROAD / 2.0 + f64::from(col) * ROAD / 8.0,
-                    8.0,
-                    ROAD / 8.0,
-                );
-            }
-        }
-        ctx.restore();
-        // Les plaques turbo.
-        for pos in [0.3, 0.8] {
-            let (bx, by, ba) = self.at(pos);
-            ctx.save();
-            let _ = ctx.translate(bx, by);
-            let _ = ctx.rotate(ba);
-            let glow = 0.6 + 0.4 * (self.time * 8.0).sin();
-            ctx.set_global_alpha(glow);
-            ctx.set_fill_style_str("#2fe6ff");
-            for i in 0..3 {
-                let o = f64::from(i) * 12.0 - 12.0;
-                ctx.begin_path();
-                ctx.move_to(o - 6.0, -14.0);
-                ctx.line_to(o + 6.0, 0.0);
-                ctx.line_to(o - 6.0, 14.0);
-                ctx.line_to(o - 2.0, 0.0);
-                ctx.close_path();
-                ctx.fill();
-            }
-            ctx.restore();
-        }
-        // Les boîtes mystère.
-        for &(pos, gone) in &self.boxes {
-            if gone > 0.0 {
-                continue;
-            }
-            let (bx, by, _) = self.at(pos);
-            let bob = (self.time * 4.0 + pos * 10.0).sin() * 3.0;
-            ctx.save();
-            let _ = ctx.translate(bx, by + bob);
-            let _ = ctx.rotate(self.time * 1.8 + pos * 6.0);
-            ctx.set_fill_style_str("rgba(0,0,0,.25)");
-            ctx.fill_rect(-11.0, -7.0, 24.0, 24.0);
-            let hue = ((self.time * 120.0 + pos * 360.0) % 360.0).round();
-            ctx.set_fill_style_str(&format!("hsl({hue} 95% 62%)"));
-            ctx.fill_rect(-12.0, -12.0, 24.0, 24.0);
-            ctx.set_fill_style_str("#ffffff");
-            ctx.set_font("900 18px Nunito, sans-serif");
-            ctx.set_text_align("center");
-            ctx.set_text_baseline("middle");
-            let _ = ctx.fill_text("?", 0.0, 1.0);
-            ctx.restore();
-        }
-        // Les particules sous les karts.
-        for p in &self.particles {
-            let fade = 1.0 - p.life / p.max;
-            ctx.set_global_alpha(fade.clamp(0.0, 1.0));
-            ctx.set_fill_style_str(p.color);
-            circle(ctx, p.x, p.y, p.size * (0.5 + fade * 0.5));
-        }
-        ctx.set_global_alpha(1.0);
-        // Les karts, du dernier au premier.
-        let mut order: Vec<&Kart> = self.karts.iter().collect();
-        order.sort_by(|a, b| a.s.total_cmp(&b.s));
-        for kart in order {
-            self.draw_kart(ctx, kart);
-        }
-        ctx.restore();
-    }
-
-    fn path(&self, ctx: &CanvasRenderingContext2d, offset: f64) {
-        ctx.begin_path();
-        for (i, &(x, y)) in self.points.iter().enumerate() {
-            let y = y + offset;
-            if i == 0 {
-                ctx.move_to(x, y);
-            } else {
-                ctx.line_to(x, y);
-            }
-        }
-        ctx.close_path();
-    }
-
-    fn draw_kart(&self, ctx: &CanvasRenderingContext2d, kart: &Kart) {
-        let (x, y, angle) = self.at(kart.s);
-        let (nx, ny) = (-(angle.sin()), angle.cos());
-        let (x, y) = (x + nx * kart.lane, y + ny * kart.lane);
-        let drift = self.turn(kart.s) * 2.2;
-        ctx.save();
-        let _ = ctx.translate(x, y);
-        let _ = ctx.rotate(angle + drift);
-        // L'ombre.
-        ctx.set_fill_style_str("rgba(0,0,0,.3)");
-        ellipse(ctx, 2.0, 5.0, 20.0, 12.0);
-        // Les roues.
-        ctx.set_fill_style_str("#140a33");
-        for &(wx, wy) in &[(-11.0, -11.0), (-11.0, 11.0), (11.0, -10.0), (11.0, 10.0)] {
-            ctx.fill_rect(wx - 5.0, wy - 3.0, 10.0, 6.0);
-        }
-        // La carrosserie.
-        ctx.set_fill_style_str(kart.color);
-        ctx.begin_path();
-        ctx.move_to(-17.0, -9.0);
-        ctx.line_to(12.0, -8.0);
-        ctx.line_to(20.0, 0.0);
-        ctx.line_to(12.0, 8.0);
-        ctx.line_to(-17.0, 9.0);
-        ctx.close_path();
-        ctx.fill();
-        ctx.set_stroke_style_str("rgba(20,10,51,.6)");
-        ctx.set_line_width(2.0);
-        ctx.stroke();
-        // Le casque.
-        ctx.set_fill_style_str(kart.helmet);
-        circle(ctx, -3.0, 0.0, 6.5);
-        ctx.set_fill_style_str("#140a33");
-        ctx.fill_rect(0.0, -3.0, 4.0, 6.0);
-        if kart.player {
-            // Un repère au-dessus du joueur.
-            let _ = ctx.rotate(-(angle + drift));
-            let hop = (self.time * 6.0).sin() * 3.0;
-            ctx.set_fill_style_str("#ffffff");
-            ctx.begin_path();
-            ctx.move_to(-7.0, -34.0 + hop);
-            ctx.line_to(7.0, -34.0 + hop);
-            ctx.line_to(0.0, -25.0 + hop);
-            ctx.close_path();
-            ctx.fill();
-        }
-        ctx.restore();
     }
 }
 
-fn circle(ctx: &CanvasRenderingContext2d, x: f64, y: f64, r: f64) {
-    ctx.begin_path();
-    let _ = ctx.arc(x, y, r.max(0.1), 0.0, TAU);
-    ctx.fill();
-}
-
-fn ellipse(ctx: &CanvasRenderingContext2d, x: f64, y: f64, rx: f64, ry: f64) {
-    ctx.begin_path();
-    let _ = ctx.ellipse(x, y, rx, ry, 0.0, 0.0, TAU);
-    ctx.fill();
+/// Une teinte vive, de 0 à 1, en couleur hexadécimale.
+fn hsl(h: f32) -> u32 {
+    // Saturation 0,9, luminosité 0,6.
+    let (s, l) = (0.9f32, 0.6f32);
+    let a = s * l.min(1.0 - l);
+    let f = |n: f32| {
+        let k = (n + h * 12.0) % 12.0;
+        let c = l - a * (k - 3.0).min(9.0 - k).clamp(-1.0, 1.0);
+        (c.clamp(0.0, 1.0) * 255.0) as u32
+    };
+    (f(0.0) << 16) | (f(8.0) << 8) | f(4.0)
 }
 
 pub fn init() {
     let Some(canvas) = document()
         .get_element_by_id("race-canvas")
-        .and_then(|el| el.dyn_into::<HtmlCanvasElement>().ok())
+        .and_then(|el| el.dyn_into::<HtmlElement>().ok())
     else {
         return;
     };
-    let Some(ctx) = canvas
-        .get_context("2d")
-        .ok()
-        .flatten()
-        .and_then(|c| c.dyn_into::<CanvasRenderingContext2d>().ok())
-    else {
+    let Some(mut renderer) = renderer(&canvas) else {
         return;
     };
-    let race = Rc::new(RefCell::new(Race::new()));
     let frame = all(".race__frame").into_iter().next();
     if let Some(frame) = &frame {
         let _ = frame.class_list().add_1("is-live");
     }
-    if reduced_motion() {
-        let mut r = race.borrow_mut();
-        r.step(0.5);
-        r.draw(&ctx);
-        return;
-    }
+    let race = Rc::new(RefCell::new(Race::new()));
     let lap_label = frame
         .as_ref()
         .and_then(|f| f.get_attribute("data-lap"))
         .unwrap_or_else(|| "Lap".into());
-    let lap_el: Option<HtmlElement> = all(".race__lap").into_iter().next();
-    let pos_el: Option<HtmlElement> = all(".race__pos").into_iter().next();
+    let lap_el = all(".race__lap").into_iter().next();
+    let pos_el = all(".race__pos").into_iter().next();
 
     // Un appui sur la piste : turbo !
     {
         let race = race.clone();
         let frame = frame.clone();
         on(&canvas, "pointerdown", move |_: web_sys::PointerEvent| {
-            let mut r = race.borrow_mut();
-            r.boost = 1.4;
-            r.shake = 0.6;
+            race.borrow_mut().boost = 1.4;
             if let Some(frame) = &frame {
                 let list = frame.class_list();
                 let _ = list.remove_1("is-boost");
@@ -519,69 +635,36 @@ pub fn init() {
         });
     }
 
-    // L'animation ne tourne que quand la course est visible.
-    let visible = Rc::new(Cell::new(false));
-    let running = Rc::new(Cell::new(false));
-    let start = {
-        let race = race.clone();
-        let ctx = ctx.clone();
-        let visible = visible.clone();
-        let running = running.clone();
-        move || {
-            if running.replace(true) {
-                return;
-            }
-            let race = race.clone();
-            let visible = visible.clone();
-            let running = running.clone();
-            let ctx = ctx.clone();
-            let last = Cell::new(None::<f64>);
-            let shown = Cell::new((0u32, 0usize));
-            let lap_el = lap_el.clone();
-            let pos_el = pos_el.clone();
-            let lap_label = lap_label.clone();
-            request_frame(move |now| {
-                if !visible.get() {
-                    running.set(false);
-                    return false;
-                }
-                let dt = last
-                    .get()
-                    .map_or(0.016, |l| ((now - l) / 1000.0).clamp(0.0, 0.05));
-                last.set(Some(now));
-                let mut r = race.borrow_mut();
-                r.step(dt);
-                r.draw(&ctx);
-                if shown.get() != (r.lap, r.position) {
-                    shown.set((r.lap, r.position));
-                    if let Some(el) = &lap_el {
-                        el.set_text_content(Some(&format!("{lap_label} {}/{LAPS}", r.lap)));
-                    }
-                    if let Some(el) = &pos_el {
-                        el.set_text_content(Some(&format!("P{}", r.position)));
-                    }
-                }
-                true
-            });
-        }
-    };
+    let visible = on_screen(&canvas);
+    let still = reduced_motion();
+    let mut last = None::<f64>;
+    let mut shown = (0u32, 0usize);
     {
         let mut r = race.borrow_mut();
         r.step(0.016);
-        r.draw(&ctx);
     }
-    let callback = Closure::<dyn Fn(js_sys::Array)>::new(move |entries: js_sys::Array| {
-        for entry in entries.iter() {
-            if let Ok(entry) = entry.dyn_into::<IntersectionObserverEntry>() {
-                visible.set(entry.is_intersecting());
-                if entry.is_intersecting() {
-                    start();
-                }
+    let looping = animation_loop(move |now| {
+        if !visible.get() {
+            last = None;
+            return;
+        }
+        let dt = last.map_or(0.016, |l| ((now - l) / 1000.0).clamp(0.0, 0.05)) as f32;
+        last = Some(now);
+        let mut r = race.borrow_mut();
+        if !still {
+            r.step(dt);
+        }
+        let Race { scene, camera, .. } = &mut *r;
+        renderer.render(scene, camera);
+        if shown != (r.lap, r.position) {
+            shown = (r.lap, r.position);
+            if let Some(el) = &lap_el {
+                el.set_text_content(Some(&format!("{lap_label} {}/{LAPS}", r.lap)));
+            }
+            if let Some(el) = &pos_el {
+                el.set_text_content(Some(&format!("P{}", r.position)));
             }
         }
     });
-    if let Ok(io) = IntersectionObserver::new(callback.as_ref().unchecked_ref()) {
-        io.observe(&canvas);
-    }
-    callback.forget();
+    std::mem::forget(looping);
 }
