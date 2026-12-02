@@ -105,7 +105,28 @@ impl Builder {
         let path: Vec<Vector3> = sections.iter().map(|s| v(s.x, s.y, 0.0) + offset).collect();
         let sizes: Vec<(f32, f32)> = sections.iter().map(|s| (s.w, s.h)).collect();
         let n = sections.iter().map(|s| s.n).sum::<f32>() / sections.len() as f32;
-        self.sweep_with(&path, &sizes, n, segments, Some(v(1.0, 0.0, 0.0)), true)
+        self.sweep_with(
+            &path,
+            &sizes,
+            n,
+            segments,
+            Some(v(1.0, 0.0, 0.0)),
+            true,
+            None,
+        )
+    }
+
+    /// Un balayage le long d'une courbe à plat (vue de dessus) : chaque section a une
+    /// demi-hauteur `sizes[i].0` (selon `y`) et une demi-épaisseur `sizes[i].1`, à
+    /// l'horizontale. Pour les carénages qui s'enroulent (nez, pare-chocs).
+    pub fn sweep_flat(
+        &mut self,
+        path: &[Vector3],
+        sizes: &[(f32, f32)],
+        n: f32,
+        segments: u32,
+    ) -> &mut Self {
+        self.sweep_with(path, sizes, n, segments, None, true, Some(v(0.0, 1.0, 0.0)))
     }
 
     /// Un balayage : une superellipse (demi-tailles `sizes[i]`, exposant `n`) le long du
@@ -118,15 +139,16 @@ impl Builder {
         n: f32,
         segments: u32,
     ) -> &mut Self {
-        self.sweep_with(path, sizes, n, segments, None, true)
+        self.sweep_with(path, sizes, n, segments, None, true, None)
     }
 
     /// Un tube de rayon variable le long d'un chemin.
     pub fn pipe(&mut self, path: &[Vector3], radii: &[f32], segments: u32) -> &mut Self {
         let sizes: Vec<(f32, f32)> = radii.iter().map(|&r| (r, r)).collect();
-        self.sweep_with(path, &sizes, 2.0, segments, None, true)
+        self.sweep_with(path, &sizes, 2.0, segments, None, true, None)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn sweep_with(
         &mut self,
         path: &[Vector3],
@@ -135,6 +157,7 @@ impl Builder {
         segments: u32,
         fixed: Option<Vector3>,
         caps: bool,
+        reference: Option<Vector3>,
     ) -> &mut Self {
         let count = path.len();
         let start = (self.positions.len() / 3) as u32;
@@ -154,15 +177,16 @@ impl Builder {
                 let b = path[(i + 1).min(count - 1)];
                 (b - a).normalize()
             });
-            let reference = if tangent.z.abs() > 0.9 {
+            let imposed = reference;
+            let reference = imposed.unwrap_or(if tangent.z.abs() > 0.9 {
                 v(0.0, 1.0, 0.0)
             } else {
                 v(0.0, 0.0, 1.0)
-            };
+            });
             let side = (reference - tangent * reference.dot(tangent)).normalize();
             let up = tangent.cross(side).normalize();
             // `up` doit regarder vers le haut quand le chemin est horizontal.
-            let up = if fixed.is_some() || up.y >= 0.0 {
+            let up = if fixed.is_some() || imposed.is_some() || up.y >= 0.0 {
                 up
             } else {
                 up * -1.0
@@ -887,7 +911,7 @@ fn wheel(
         r,
         rim_r * 0.98,
         width,
-        r * if kind == 1 { 0.3 } else { 0.18 },
+        r * if kind == 1 { 0.36 } else { 0.3 },
         detail * 2,
     );
     if kind == 1 {
@@ -974,103 +998,113 @@ fn bodywork(
     tex: &Textures,
 ) -> Vec<ObjectId> {
     let mut b = Builder::new();
+    // Le nez et le pare-chocs, sans inscriptions (elles s'y liraient à l'envers).
+    let mut w = Builder::new();
     let d = detail;
-    // Le panneau avant, devant les tibias du pilote.
+    // Une courbe à plat de `z0` à `z1`, bombée vers `x` de `bulge`, relevée aux bouts.
+    let arc =
+        |x: f32, bulge: f32, z0: f32, z1: f32, y: f32, lift: f32, count: usize| -> Vec<Vector3> {
+            (0..count)
+                .map(|k| {
+                    let f = k as f32 / (count - 1) as f32;
+                    let z = z0 + (z1 - z0) * f;
+                    let c = (f * PI).sin();
+                    v(x + bulge * c, y + lift * (1.0 - c), z)
+                })
+                .collect()
+        };
+    // Des tailles qui s'amincissent aux deux bouts : des extrémités arrondies.
+    let taper = |count: usize, high: f32, deep: f32| -> Vec<(f32, f32)> {
+        (0..count)
+            .map(|k| {
+                let f = k as f32 / (count - 1) as f32;
+                let end = (f * PI).sin().powf(0.35).max(0.12);
+                (
+                    high * end,
+                    deep * (0.75 + 0.25 * (f * PI).sin()) * end.max(0.4),
+                )
+            })
+            .collect()
+    };
+    // Le panneau avant, bombé, devant les tibias du pilote.
     b.sweep(
         &[
-            v(0.6, 0.11, 0.0),
-            v(0.53, 0.2, 0.0),
-            v(0.45, 0.3, 0.0),
-            v(0.4, 0.36, 0.0),
+            v(0.61, 0.1, 0.0),
+            v(0.57, 0.16, 0.0),
+            v(0.52, 0.22, 0.0),
+            v(0.46, 0.29, 0.0),
+            v(0.42, 0.34, 0.0),
+            v(0.405, 0.36, 0.0),
         ],
-        &[(0.15, 0.016), (0.17, 0.018), (0.16, 0.016), (0.12, 0.014)],
-        5.0,
+        &[
+            (0.12, 0.012),
+            (0.16, 0.022),
+            (0.17, 0.026),
+            (0.165, 0.024),
+            (0.14, 0.018),
+            (0.08, 0.01),
+        ],
+        2.3,
         d,
     );
     match kind {
-        // CIK : nez large et plat, pontons bas, pare-chocs arrière enveloppant.
+        // CIK : nez courbe entre les roues avant, pontons en goutte d'eau, pare-chocs
+        // arrière qui s'enroule derrière les roues.
         0 => {
-            b.loft(
-                Vector3::ZERO,
-                &[
-                    sec(0.64, 0.075, 0.08, 0.02, 4.0),
-                    sec(0.68, 0.08, 0.62, 0.05, 8.0),
-                    sec(0.8, 0.085, 0.64, 0.055, 8.0),
-                    sec(0.86, 0.08, 0.6, 0.04, 6.0),
-                    sec(0.88, 0.08, 0.1, 0.02, 4.0),
-                ],
-                d,
-            );
+            let nose = arc(0.72, 0.12, -0.64, 0.64, 0.085, 0.025, 15);
+            w.sweep_flat(&nose, &taper(15, 0.055, 0.085), 2.4, d);
             for s in [-1.0f32, 1.0] {
                 b.loft(
                     v(0.0, 0.0, s * 0.45),
                     &[
-                        sec(-0.27, 0.09, 0.03, 0.03, 4.0),
-                        sec(-0.22, 0.1, 0.1, 0.075, 5.0),
-                        sec(0.2, 0.1, 0.1, 0.07, 5.0),
-                        sec(0.36, 0.085, 0.07, 0.05, 4.0),
-                        sec(0.4, 0.08, 0.02, 0.02, 4.0),
+                        sec(-0.3, 0.085, 0.006, 0.006, 2.0),
+                        sec(-0.27, 0.092, 0.06, 0.045, 2.4),
+                        sec(-0.2, 0.1, 0.095, 0.068, 2.6),
+                        sec(-0.05, 0.103, 0.105, 0.075, 2.6),
+                        sec(0.15, 0.1, 0.1, 0.07, 2.6),
+                        sec(0.3, 0.092, 0.08, 0.055, 2.4),
+                        sec(0.38, 0.086, 0.045, 0.032, 2.2),
+                        sec(0.42, 0.082, 0.006, 0.006, 2.0),
                     ],
                     d,
                 );
             }
-            b.loft(
-                Vector3::ZERO,
-                &[
-                    sec(-0.64, 0.12, 0.1, 0.03, 4.0),
-                    sec(-0.66, 0.13, 0.74, 0.075, 8.0),
-                    sec(-0.74, 0.13, 0.74, 0.08, 8.0),
-                    sec(-0.78, 0.12, 0.62, 0.06, 6.0),
-                    sec(-0.8, 0.12, 0.1, 0.02, 4.0),
-                ],
-                d,
-            );
+            let bumper = arc(-0.66, -0.1, -0.78, 0.78, 0.13, 0.02, 15);
+            w.sweep_flat(&bumper, &taper(15, 0.075, 0.07), 2.4, d);
         }
-        // Loisir renforcé : gros pontons, nez haut.
+        // Loisir renforcé : des carénages plus épais, bien ronds.
         1 => {
-            b.loft(
-                Vector3::ZERO,
-                &[
-                    sec(0.62, 0.1, 0.08, 0.03, 4.0),
-                    sec(0.66, 0.11, 0.6, 0.08, 7.0),
-                    sec(0.84, 0.12, 0.6, 0.085, 7.0),
-                    sec(0.9, 0.12, 0.08, 0.03, 4.0),
-                ],
-                d,
-            );
+            let nose = arc(0.7, 0.16, -0.62, 0.62, 0.11, 0.03, 15);
+            w.sweep_flat(&nose, &taper(15, 0.075, 0.1), 2.2, d);
             for s in [-1.0f32, 1.0] {
                 b.loft(
                     v(0.0, 0.0, s * 0.46),
                     &[
-                        sec(-0.3, 0.12, 0.04, 0.04, 4.0),
-                        sec(-0.25, 0.13, 0.12, 0.1, 6.0),
-                        sec(0.25, 0.13, 0.12, 0.1, 6.0),
-                        sec(0.38, 0.12, 0.04, 0.04, 4.0),
+                        sec(-0.32, 0.12, 0.008, 0.008, 2.0),
+                        sec(-0.28, 0.125, 0.08, 0.07, 2.3),
+                        sec(-0.15, 0.13, 0.12, 0.1, 2.4),
+                        sec(0.2, 0.13, 0.12, 0.1, 2.4),
+                        sec(0.34, 0.125, 0.08, 0.07, 2.3),
+                        sec(0.4, 0.12, 0.008, 0.008, 2.0),
                     ],
                     d,
                 );
             }
-            b.loft(
-                Vector3::ZERO,
-                &[
-                    sec(-0.64, 0.15, 0.1, 0.04, 4.0),
-                    sec(-0.66, 0.16, 0.76, 0.1, 8.0),
-                    sec(-0.78, 0.16, 0.76, 0.1, 8.0),
-                    sec(-0.8, 0.15, 0.1, 0.04, 4.0),
-                ],
-                d,
-            );
+            let bumper = arc(-0.66, -0.13, -0.8, 0.8, 0.16, 0.02, 15);
+            w.sweep_flat(&bumper, &taper(15, 0.1, 0.09), 2.2, d);
         }
-        // Superkart : un nez fermé et des flancs carénés jusqu'à l'arrière.
+        // Superkart : un long nez fuselé et des flancs carénés jusqu'à l'arrière.
         _ => {
             b.loft(
                 Vector3::ZERO,
                 &[
-                    sec(0.2, 0.12, 0.16, 0.06, 3.0),
-                    sec(0.5, 0.13, 0.22, 0.09, 3.0),
-                    sec(0.74, 0.11, 0.5, 0.07, 4.0),
-                    sec(0.95, 0.07, 0.62, 0.03, 4.0),
-                    sec(1.0, 0.06, 0.1, 0.015, 3.0),
+                    sec(0.18, 0.13, 0.02, 0.02, 2.0),
+                    sec(0.24, 0.13, 0.14, 0.06, 2.3),
+                    sec(0.5, 0.13, 0.2, 0.085, 2.4),
+                    sec(0.72, 0.115, 0.36, 0.07, 2.6),
+                    sec(0.9, 0.085, 0.55, 0.045, 2.6),
+                    sec(0.99, 0.07, 0.5, 0.025, 2.4),
+                    sec(1.02, 0.065, 0.02, 0.01, 2.0),
                 ],
                 d,
             );
@@ -1078,18 +1112,22 @@ fn bodywork(
                 b.loft(
                     v(0.0, 0.0, s * 0.42),
                     &[
-                        sec(-0.6, 0.18, 0.03, 0.06, 4.0),
-                        sec(-0.5, 0.17, 0.09, 0.12, 5.0),
-                        sec(0.0, 0.12, 0.11, 0.09, 5.0),
-                        sec(0.36, 0.09, 0.08, 0.05, 4.0),
-                        sec(0.42, 0.08, 0.02, 0.02, 4.0),
+                        sec(-0.66, 0.17, 0.01, 0.01, 2.0),
+                        sec(-0.6, 0.17, 0.06, 0.1, 2.3),
+                        sec(-0.45, 0.16, 0.09, 0.12, 2.5),
+                        sec(0.0, 0.12, 0.11, 0.09, 2.5),
+                        sec(0.32, 0.095, 0.08, 0.055, 2.4),
+                        sec(0.42, 0.085, 0.01, 0.01, 2.0),
                     ],
                     d,
                 );
             }
         }
     }
-    let ids = vec![add(scene, group, &b, paint_material(paint, tex), true)];
+    let mut ids = vec![add(scene, group, &b, paint_material(paint, tex), true)];
+    if !w.is_empty() {
+        ids.push(add(scene, group, &w, standard(paint, 0.22, 0.05), true));
+    }
     // La plaque numéro, sur le panneau avant.
     let mut plate = Builder::new();
     plate.sweep(
@@ -1099,7 +1137,7 @@ fn bodywork(
             v(0.485, 0.28, 0.0),
         ],
         &[(0.085, 0.003), (0.09, 0.003), (0.085, 0.003)],
-        6.0,
+        2.6,
         d,
     );
     add(
@@ -1245,10 +1283,12 @@ pub fn build(scene: &mut Scene, paint: u32, look: Look, detail: u32) -> Kart {
     tank.loft(
         Vector3::ZERO,
         &[
-            sec(0.2, 0.08, 0.02, 0.02, 4.0),
-            sec(0.23, 0.085, 0.085, 0.05, 5.0),
-            sec(0.42, 0.08, 0.075, 0.045, 5.0),
-            sec(0.45, 0.078, 0.02, 0.02, 4.0),
+            sec(0.19, 0.08, 0.01, 0.01, 2.0),
+            sec(0.22, 0.085, 0.07, 0.042, 2.4),
+            sec(0.3, 0.088, 0.088, 0.052, 2.6),
+            sec(0.4, 0.082, 0.078, 0.046, 2.6),
+            sec(0.445, 0.078, 0.04, 0.025, 2.2),
+            sec(0.46, 0.077, 0.006, 0.006, 2.0),
         ],
         d,
     );
@@ -1283,7 +1323,7 @@ pub fn build(scene: &mut Scene, paint: u32, look: Look, detail: u32) -> Kart {
             (0.2, 0.025),
             (0.17, 0.02),
         ],
-        4.0,
+        2.6,
         d,
     );
     for s in [-1.0f32, 1.0] {
@@ -1302,7 +1342,17 @@ pub fn build(scene: &mut Scene, paint: u32, look: Look, detail: u32) -> Kart {
 
     // Le moteur, à droite du baquet : carter, cylindre à ailettes, embrayage.
     let mut engine = Builder::new();
-    engine.cuboid(v(-0.27, 0.13, 0.33), v(0.09, 0.07, 0.06), 0.0);
+    engine.loft(
+        v(0.0, 0.0, 0.33),
+        &[
+            sec(-0.37, 0.13, 0.01, 0.01, 2.0),
+            sec(-0.35, 0.13, 0.05, 0.06, 2.8),
+            sec(-0.28, 0.135, 0.065, 0.075, 3.0),
+            sec(-0.2, 0.13, 0.055, 0.065, 2.8),
+            sec(-0.18, 0.13, 0.01, 0.01, 2.0),
+        ],
+        16,
+    );
     let base = v(-0.23, 0.19, 0.33);
     let axis = v(0.35, 1.0, 0.0).normalize();
     for k in 0..8 {
@@ -1333,7 +1383,17 @@ pub fn build(scene: &mut Scene, paint: u32, look: Look, detail: u32) -> Kart {
     // Le filtre à air.
     dark.tube(v(-0.04, 0.27, 0.33), v(0.04, 0.28, 0.33), 0.04, 16);
     // Le radiateur à gauche et ses durites.
-    dark.cuboid(v(-0.22, 0.27, -0.36), v(0.022, 0.15, 0.12), 0.0);
+    dark.sweep(
+        &[
+            v(-0.22, 0.12, -0.36),
+            v(-0.22, 0.16, -0.36),
+            v(-0.22, 0.38, -0.36),
+            v(-0.22, 0.42, -0.36),
+        ],
+        &[(0.06, 0.012), (0.12, 0.024), (0.12, 0.024), (0.06, 0.012)],
+        3.2,
+        12,
+    );
     dark.pipe(
         &[
             v(-0.22, 0.42, -0.3),
@@ -1344,7 +1404,16 @@ pub fn build(scene: &mut Scene, paint: u32, look: Look, detail: u32) -> Kart {
         8,
     );
     // Le carter de chaîne.
-    dark.cuboid(v(-0.39, 0.13, 0.43), v(0.11, 0.045, 0.008), 0.08);
+    dark.loft(
+        v(0.0, 0.0, 0.435),
+        &[
+            sec(-0.52, 0.14, 0.004, 0.01, 2.0),
+            sec(-0.5, 0.14, 0.008, 0.05, 2.4),
+            sec(-0.3, 0.125, 0.008, 0.04, 2.4),
+            sec(-0.27, 0.125, 0.004, 0.01, 2.0),
+        ],
+        12,
+    );
     // La chaîne, de l'embrayage à la couronne.
     let chain: Vec<Vector3> = (0..=24)
         .map(|k| {
@@ -1480,7 +1549,17 @@ pub fn build(scene: &mut Scene, paint: u32, look: Look, detail: u32) -> Kart {
             d / 2,
         );
     }
-    add(scene, driver, &limbs, suit_material(), true);
+    add(
+        scene,
+        driver,
+        &limbs,
+        MeshStandardMaterial::new()
+            .color(0x1e2132)
+            .roughness(0.82)
+            .normal_map(tex.fabric.clone())
+            .normal_scale(0.6, 0.6),
+        true,
+    );
     // Les gants refermés sur la jante et les bottines.
     let mut gear = Builder::new();
     for s in [-1.0f32, 1.0] {
