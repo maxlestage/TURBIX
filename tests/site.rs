@@ -45,8 +45,8 @@ async fn the_home_page_has_every_section() {
         let t = lang.texts();
         let html = client.get(&format!("/{}/", lang.code())).await.text();
         for id in [
-            "concept", "gameplay", "race", "items", "tracks", "crew", "garage", "modes",
-            "progress", "art", "tech", "vision", "faq",
+            "concept", "access", "gameplay", "race", "items", "tracks", "crew", "garage", "modes",
+            "progress", "ideas", "art", "tech", "roadmap", "rules", "vision", "faq",
         ] {
             assert!(
                 html.contains(&format!("id=\"{id}\"")),
@@ -60,7 +60,12 @@ async fn the_home_page_has_every_section() {
         assert!(html.contains("race-canvas"));
         assert!(html.contains("data-island=\"garage\"") || html.contains("garage__stage"));
         assert!(html.contains("Race. Drift. Dominate."));
-        assert!(html.contains("Swift"));
+        assert!(html.contains("ctl__pads"), "la manette à une main");
+        assert!(html.contains(t.profile_title));
+        assert!(html.contains("Unity 6"));
+        for rule in t.rules {
+            assert!(html.contains(rule), "{rule}");
+        }
         assert!(html.contains("class=\"footer\""));
     }
 }

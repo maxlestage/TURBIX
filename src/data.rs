@@ -2,7 +2,7 @@
 //! valeurs des statistiques et les caractéristiques des pièces du garage.
 
 /// Les ancres des sections du menu, dans l'ordre de `Texts::nav`.
-pub const SECTIONS: [&str; 6] = ["gameplay", "items", "tracks", "garage", "modes", "progress"];
+pub const SECTIONS: [&str; 6] = ["access", "gameplay", "tracks", "garage", "modes", "roadmap"];
 
 /// Le dépôt du projet.
 pub const REPOSITORY: &str = "https://github.com/maxlestage/TURBIX";
@@ -11,11 +11,11 @@ pub const REPOSITORY: &str = "https://github.com/maxlestage/TURBIX";
 pub const AUTHOR: &str = "Maxime Nathan Lestage";
 
 /// Les chiffres du concept : valeur et préfixe (dans l'ordre de `Texts::stats`).
-pub const STATS: [(u32, &str); 4] = [(12, ""), (8, ""), (6, ""), (4, "")];
+pub const STATS: [(u32, &str); 4] = [(12, ""), (8, ""), (12, ""), (12, "")];
 
 /// Les icônes des cartes de gameplay.
-pub const GAMEPLAY_ICONS: [&str; 8] = [
-    "flag", "pedal", "drift", "jump", "key", "box", "bolt", "gauge",
+pub const GAMEPLAY_ICONS: [&str; 10] = [
+    "pedal", "steer", "drift", "bolt", "jump", "gauge", "key", "box", "flag", "refresh",
 ];
 
 /// Les identifiants des objets (classes CSS des animations).
@@ -25,22 +25,24 @@ pub const ITEMS: [&str; 4] = ["missile", "lightning", "shield", "turbo"];
 pub const TRACKS: [(&str, &str); 8] = [
     ("tropical", "🏝️"),
     ("future", "🌆"),
+    ("forest", "🌳"),
     ("snow", "🏔️"),
     ("desert", "🏜️"),
-    ("volcano", "🌋"),
-    ("water", "🌊"),
     ("fantasy", "🏰"),
-    ("night", "🌙"),
+    ("industrial", "🏭"),
+    ("sky", "🎈"),
 ];
 
 /// Les pilotes : nom, couleur du casque, couleur de la visière, emblème.
-pub const CREW: [(&str, &str, &str, &str); 6] = [
+pub const CREW: [(&str, &str, &str, &str); 8] = [
     ("Blaze", "#ff3d3d", "#ffd23f", "🔥"),
     ("Nova", "#7b5cff", "#4de8ff", "🚀"),
     ("Rivet", "#ff9f1c", "#2b2d42", "🔧"),
     ("Kumo", "#4de8ff", "#ffffff", "☁️"),
     ("Pepper", "#ff4f9a", "#ffd23f", "🌶️"),
     ("Volta", "#c6ff3d", "#1b1446", "⚡"),
+    ("Moss", "#3dff9a", "#1b1446", "🍃"),
+    ("Ziggy", "#ffd23f", "#ff2e88", "🎧"),
 ];
 
 /// Les peintures du garage, dans l'ordre de `Texts::garage_colors`.

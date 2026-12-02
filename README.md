@@ -6,7 +6,8 @@
 
 **Race. Drift. Dominate.**
 
-Le site de présentation de TURBIX, le jeu de karting arcade 3D pour iOS et Android.
+Le site de présentation de TURBIX, le jeu de karting arcade 3D pour iOS et Android,
+entièrement jouable à une seule main.
 Écrit **uniquement en Rust** avec [Paquets](https://github.com/maxlestage/Paquets),
 en 2D, avec énormément d'animations. Français · English · Español.
 
@@ -22,13 +23,18 @@ en 2D, avec énormément d'animations. Français · English · Español.
 | | |
 |---|---|
 | 🚦 **Introduction** | feux de départ 3‑2‑1‑GO!, puis le rideau se lève (une fois par visite) |
+| ♿ **Accessibilité** | profil de pilotage de référence (main gauche, assistance complète, accélération automatique), pilotage à un pouce, inversion des commandes, assistance à la conduite, accessibilité visuelle, cognitive et audio |
+| 🎮 **Manette interactive** | un îlot WebAssembly : un téléphone en paysage, la manette sous un seul pouce ; main gauche ou droite, inversion, accélération auto, taille des boutons, niveau d'assistance, et le kart réagit à chaque bouton |
 | 🌅 **Héros** | coucher de soleil rétro, étoiles, nuages, collines en parallaxe, kart qui roule avec flammes et fumée |
 | 🏁 **Course 2D en direct** | une mini‑course de cinq karts dessinée dans un `<canvas>` par Rust/WebAssembly : dérapages, étincelles, boîtes mystère, plaques turbo ; un appui déclenche un turbo |
 | 🎨 **Garage interactif** | un îlot WebAssembly : peinture, roues, carrosserie, aileron, effet, et les statistiques qui suivent |
-| 🧨 **Objets** | missile, éclair, bouclier et turbo animés |
-| 🗺️ **Huit univers** | îles, ville futuriste, neige, désert, volcan, eau, fantastique, nuit : chacun avec ses particules |
-| 🧑‍🚀 **Pilotes** | six personnages originaux (Blaze, Nova, Rivet, Kumo, Pepper, Volta) |
-| 🏆 **Modes, progression, fiche technique, FAQ** | tout le contenu du dossier de présentation |
+| 🧨 **Objets** | quatre objets animés et les huit familles d'objets, lisibles sans le son |
+| 🗺️ **Huit univers** | îles tropicales, villes futuristes, forêts enchantées, montagnes enneigées, déserts, mondes fantastiques, zones industrielles, circuits aériens |
+| 🧑‍🚀 **Pilotes** | huit personnages originaux (Blaze, Nova, Rivet, Kumo, Pepper, Volta, Moss, Ziggy) |
+| 🏆 **Modes, progression, innovations** | Grand Prix, Multijoueur, Contre-la-montre, Arène, Défis, Salons privés ; boutique cosmétique sans pay-to-win ; dix fonctionnalités originales |
+| 🛠️ **Fiche technique et objectifs V1** | iPhone/iPad et Android, paysage, Unity 6 (proposition actuelle), C#, 8 circuits, 8 personnages, 12 karts, 12 objets |
+| 🗺️ **Feuille de route et principes** | les six phases, du prototype aux stores, et les dix principes non négociables |
+| ❓ **FAQ** | huit questions, dont le jeu à une main et l'inversion des commandes |
 | 📲 **PWA** | installable sur l'écran d'accueil, utilisable hors ligne, une icône et un manifeste par langue |
 | 🦶 **Pied de page complet** | marque, boutiques, statut, installation, 5 colonnes de liens, plateformes, langue, mentions légales, confidentialité, plan du site |
 
