@@ -579,7 +579,7 @@ pub const FR: Texts = Texts {
     garage_wheels: ["Classiques", "Tout-terrain", "Néon"],
     garage_bodies: ["Fusée", "Buggy", "Bolide"],
     garage_spoilers: ["Aucun", "Lame", "Double"],
-    garage_effects: ["Flammes", "Étincelles", "Arc-en-ciel"],
+    garage_effects: ["Flammes", "Étincelles", "Fumée"],
     garage_colors: [
         "Rouge turbo",
         "Orange lave",
@@ -1186,7 +1186,7 @@ pub const EN: Texts = Texts {
     garage_wheels: ["Classic", "Off-road", "Neon"],
     garage_bodies: ["Rocket", "Buggy", "Racer"],
     garage_spoilers: ["None", "Blade", "Double"],
-    garage_effects: ["Flames", "Sparks", "Rainbow"],
+    garage_effects: ["Flames", "Sparks", "Smoke"],
     garage_colors: [
         "Turbo red",
         "Lava orange",
@@ -1769,7 +1769,7 @@ pub const ES: Texts = Texts {
     garage_wheels: ["Clásicas", "Todoterreno", "Neón"],
     garage_bodies: ["Cohete", "Buggy", "Bólido"],
     garage_spoilers: ["Ninguno", "Hoja", "Doble"],
-    garage_effects: ["Llamas", "Chispas", "Arcoíris"],
+    garage_effects: ["Llamas", "Chispas", "Humo"],
     garage_colors: [
         "Rojo turbo",
         "Naranja lava",
