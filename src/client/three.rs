@@ -422,9 +422,8 @@ fn garage(canvas: &HtmlElement) {
 
     let mut kart = kart3d::build(&mut scene, 0xff3d3d, Look::default(), 24);
 
-    // Le cadrage dépend de la forme de la toile : plus elle est haute, plus on recule.
-    let aspect = renderer.aspect();
-    let back = if aspect < 1.3 { 1.3 / aspect } else { 1.0 } * if poster { 1.25 } else { 1.12 };
+    // Le cadrage s'adapte à la forme de la toile à chaque image (voir plus bas).
+    let back = if poster { 1.25 } else { 1.12 };
     let mut camera = PerspectiveCamera::new(26.0, 0.0, 0.05, 60.0);
     camera.position.set(2.6 * back, 1.1 * back, 2.9 * back);
     let mut controls = OrbitControls::new(canvas);
@@ -487,6 +486,12 @@ fn garage(canvas: &HtmlElement) {
         kart.steer(&mut scene, if still { 0.2 } else { (t * 0.7).sin() * 0.3 });
         kart.set_fx_visible(&mut scene, !poster);
         kart.animate_fx(&mut scene, t);
+        // Le kart doit tenir en largeur : sur une toile étroite (téléphone), le champ
+        // vertical s'ouvre pour garder 40° à l'horizontale.
+        let aspect = renderer.aspect().max(0.2);
+        let horizontal = 40.0f32.to_radians();
+        let needed = 2.0 * ((horizontal / 2.0).tan() / aspect).atan();
+        camera.fov = needed.to_degrees().max(26.0);
         controls.update(&mut camera);
         renderer.render(&scene, &camera);
     });

@@ -683,12 +683,9 @@ pub fn textures() -> Textures {
                     let weave = noise(x as f32 * 1.7, y as f32 * 1.7, 21) * 10.0;
                     // Le dos (v = 0) et la poitrine (v = 0,5) ; les flancs à 0,25 et 0,75.
                     let zipper = (w - 0.5).abs() < 0.006 && u > 0.25;
-                    let side = ((w - 0.25).abs() < 0.05 || (w - 0.75).abs() < 0.05) && u < 0.85;
-                    let piping = ((w - 0.25).abs() - 0.05).abs() < 0.006
-                        || ((w - 0.75).abs() - 0.05).abs() < 0.006;
-                    let patch = u > 0.6
-                        && u < 0.78
-                        && ((w - 0.42).abs() < 0.035 || (w - 0.58).abs() < 0.035);
+                    let side = false;
+                    let piping = (w - 0.25).abs() < 0.005 || (w - 0.75).abs() < 0.005;
+                    let patch = false;
                     let base = if zipper {
                         [170.0, 172.0, 180.0]
                     } else if piping {
@@ -958,10 +955,10 @@ fn wheel(
         let t = k as f32 / 6.0 * TAU;
         rim.pipe(
             &[
-                v(0.0, 0.0, face * 0.6),
-                v(t.cos() * rim_r * 0.95, t.sin() * rim_r * 0.95, face),
+                v(0.0, 0.0, face * 0.9),
+                v(t.cos() * rim_r * 0.92, t.sin() * rim_r * 0.92, face),
             ],
-            &[0.011, 0.007],
+            &[0.016, 0.01],
             8,
         );
     }
@@ -971,6 +968,10 @@ fn wheel(
         rim_r * 0.3,
         16,
     );
+    // Le fond de jante, sombre, qui fait ressortir les branches.
+    let mut hollow = Builder::new();
+    hollow.disc(v(0.0, 0.0, face * 0.55), rim_r * 0.95, 0.006, detail * 2);
+    add(scene, pivot, &hollow, standard(0x1c1d22, 0.6, 0.4), false);
     let rim_material = match kind {
         1 => standard(0xc9a44a, 0.35, 0.8),
         2 => standard(0x18c8e8, 0.3, 0.6).emissive(0x0a4a58),
@@ -1369,9 +1370,9 @@ pub fn build(scene: &mut Scene, paint: u32, look: Look, detail: u32) -> Kart {
     // Le carburateur et son filtre.
     engine.pipe(
         &[
-            base + axis * 0.06 + v(0.04, 0.0, 0.0),
-            v(-0.08, 0.26, 0.33),
-            v(-0.04, 0.27, 0.33),
+            base + axis * 0.06 + v(0.03, 0.0, 0.0),
+            v(-0.14, 0.25, 0.36),
+            v(-0.11, 0.25, 0.37),
         ],
         &[0.018, 0.018, 0.022],
         10,
@@ -1381,7 +1382,7 @@ pub fn build(scene: &mut Scene, paint: u32, look: Look, detail: u32) -> Kart {
     // La bougie et son antiparasite.
     dark.tube(base + axis * 0.17, base + axis * 0.22, 0.012, 8);
     // Le filtre à air.
-    dark.tube(v(-0.04, 0.27, 0.33), v(0.04, 0.28, 0.33), 0.04, 16);
+    dark.sphere(v(-0.075, 0.25, 0.38), 0.045, v(1.3, 1.0, 1.0), 16);
     // Le radiateur à gauche et ses durites.
     dark.sweep(
         &[
@@ -1394,13 +1395,15 @@ pub fn build(scene: &mut Scene, paint: u32, look: Look, detail: u32) -> Kart {
         3.2,
         12,
     );
+    // La durite passe sous le baquet, jusqu'au moteur.
     dark.pipe(
         &[
-            v(-0.22, 0.42, -0.3),
-            v(-0.24, 0.48, 0.0),
-            v(-0.22, 0.38, 0.3),
+            v(-0.22, 0.14, -0.33),
+            v(-0.3, 0.06, -0.15),
+            v(-0.3, 0.06, 0.15),
+            v(-0.26, 0.12, 0.3),
         ],
-        &[0.012; 3],
+        &[0.012; 4],
         8,
     );
     // Le carter de chaîne.
@@ -1437,17 +1440,28 @@ pub fn build(scene: &mut Scene, paint: u32, look: Look, detail: u32) -> Kart {
     let mut exhaust = Builder::new();
     exhaust.pipe(
         &[
-            base + axis * 0.08 + v(0.0, 0.0, 0.05),
-            v(-0.24, 0.3, 0.48),
-            v(-0.36, 0.33, 0.52),
-            v(-0.55, 0.3, 0.5),
-            v(-0.7, 0.28, 0.38),
-            v(-0.72, 0.28, 0.18),
+            base + axis * 0.08 + v(0.0, 0.0, 0.04),
+            v(-0.22, 0.27, 0.44),
+            v(-0.3, 0.27, 0.49),
+            v(-0.42, 0.27, 0.5),
+            v(-0.56, 0.26, 0.47),
+            v(-0.67, 0.25, 0.38),
+            v(-0.71, 0.25, 0.24),
+            v(-0.72, 0.25, 0.18),
         ],
-        &[0.02, 0.03, 0.042, 0.045, 0.032, 0.022],
+        &[0.018, 0.024, 0.036, 0.046, 0.044, 0.032, 0.02, 0.018],
         16,
     );
-    exhaust.tube(v(-0.72, 0.28, 0.2), v(-0.72, 0.28, -0.05), 0.038, 16);
+    exhaust.pipe(
+        &[
+            v(-0.72, 0.25, 0.2),
+            v(-0.72, 0.25, 0.18),
+            v(-0.72, 0.25, -0.02),
+            v(-0.72, 0.25, -0.05),
+        ],
+        &[0.02, 0.036, 0.036, 0.02],
+        16,
+    );
     add(scene, body, &exhaust, standard(0xb7aa98, 0.35, 0.85), true);
 
     // Le volant : jante, trois branches, écran.
@@ -1521,7 +1535,7 @@ pub fn build(scene: &mut Scene, paint: u32, look: Look, detail: u32) -> Kart {
     for s in [-1.0f32, 1.0] {
         let shoulder = v(-0.455, 0.53, s * 0.185);
         let elbow = v(-0.2, 0.42, s * 0.245);
-        let wrist = v(0.11, 0.425, s * 0.145);
+        let wrist = v(0.14, 0.405, s * 0.15);
         limbs.sphere(shoulder, 0.066, v(1.05, 0.92, 1.0), d);
         limbs.pipe(
             &[shoulder, shoulder.lerp(elbow, 0.45), elbow],
@@ -1563,24 +1577,22 @@ pub fn build(scene: &mut Scene, paint: u32, look: Look, detail: u32) -> Kart {
     // Les gants refermés sur la jante et les bottines.
     let mut gear = Builder::new();
     for s in [-1.0f32, 1.0] {
-        let wrist = v(0.11, 0.425, s * 0.145);
+        // La jante du volant passe à (0,2 ; 0,37 ; ±0,15) : le poing l'entoure.
+        let grip = v(0.2, 0.372, s * 0.15);
+        let wrist = v(0.14, 0.405, s * 0.15);
         gear.pipe(
-            &[wrist - v(0.03, 0.0, 0.0), wrist + v(0.01, 0.0, 0.0)],
-            &[0.036, 0.034],
+            &[wrist - v(0.035, 0.0, 0.0), wrist + v(0.01, -0.004, 0.0)],
+            &[0.037, 0.034],
             10,
         );
-        gear.loft(
-            v(0.0, 0.0, s * 0.14),
-            &[
-                sec(0.105, 0.43, 0.03, 0.03, 2.4),
-                sec(0.14, 0.43, 0.034, 0.028, 2.4),
-                sec(0.175, 0.425, 0.03, 0.03, 2.4),
-                sec(0.19, 0.415, 0.022, 0.026, 2.2),
-                sec(0.195, 0.41, 0.008, 0.01, 2.0),
-            ],
-            12,
+        gear.pipe(&[wrist, grip], &[0.033, 0.03], 10);
+        gear.sphere(grip, 0.034, v(1.1, 1.05, 1.15), 12);
+        gear.sphere(
+            grip + v(0.012, 0.03, -s * 0.012),
+            0.014,
+            v(1.6, 1.0, 1.0),
+            8,
         );
-        gear.sphere(v(0.15, 0.405, s * 0.115), 0.016, v(1.5, 1.0, 1.0), 8);
         gear.loft(
             v(0.0, 0.0, s * 0.1),
             &[
@@ -1643,22 +1655,13 @@ pub fn build(scene: &mut Scene, paint: u32, look: Look, detail: u32) -> Kart {
     let mut fittings = Builder::new();
     for s in [-1.0f32, 1.0] {
         fittings.tube(
-            head + v(0.0, 0.0, s * 0.123),
-            head + v(0.0, 0.0, s * 0.132),
-            0.022,
+            head + v(0.02, 0.0, s * 0.124),
+            head + v(0.02, 0.0, s * 0.131),
+            0.014,
             12,
         );
     }
-    for k in 0..3 {
-        let a = -0.25 + k as f32 * 0.25;
-        let p = head
-            + v(
-                0.152 * 1.12 * (1.95f32).sin() * a.cos(),
-                0.152 * (1.95f32).cos() - 0.01,
-                -0.152 * 0.94 * a.sin(),
-            );
-        fittings.cuboid(p, v(0.004, 0.006, 0.012), 0.0);
-    }
+
     fittings.loft(
         head + v(-0.11, 0.095, 0.0),
         &[
