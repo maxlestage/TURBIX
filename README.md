@@ -42,6 +42,28 @@ en 2D, avec énormément d'animations. Français · English · Español.
 horizontal, vérifié de 320 à 1 280 px. Les animations respectent
 `prefers-reduced-motion`.
 
+## Le modèle 3D du kart (glTF)
+
+Le site affiche par défaut un kart modélisé en Rust (`src/kart3d.rs`). Pour un rendu
+réaliste, déposez un **modèle 3D professionnel** au format **GLB** dans
+`public/models/kart.glb` : il remplace automatiquement le kart dans le héros, le garage,
+la prévisualisation des commandes et la course. Rien d'autre à changer.
+
+| | |
+|---|---|
+| Format | **GLB** (glTF 2.0 binaire), textures intégrées, matières PBR métal/rugosité |
+| Poids conseillé | 5 Mo maximum (10 Mo au plus), moins de 150 000 triangles, textures ≤ 2048 px |
+| Roues | les nœuds ou matières dont le nom contient `wheel`, `tire`, `roue`, `pneu`, `rim` ou `jante` tournent ; celles de l'avant braquent |
+| Peinture du garage | appliquée aux pièces dont le nom contient `paint`, `body`, `carrosserie`, `livery` ou `fairing` |
+| Orientation | automatique (mis à 1,85 m, posé au sol, l'avant vers l'avant) ; s'il est à l'envers, ajoutez `public/models/kart.json` contenant `{"yaw": 180}` |
+| Droits | le modèle doit être original et autorisé pour un usage commercial (acheté ou commandé) |
+
+Depuis un téléphone : sur github.com, ouvrez le dépôt, branche `dev`, dossier
+`public/models` → **Add file → Upload files** → `kart.glb` → **Commit**. La CI vérifie,
+fusionne dans `master` et déploie.
+
+Le lecteur glTF est écrit en Rust (`src/gltf.rs`) et testé sans navigateur.
+
 ## Comment c'est fait
 
 | Partie | Où |

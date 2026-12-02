@@ -1,5 +1,6 @@
 //! Le paquet du navigateur : hydrate les îlots et lance les animations.
 
+pub mod model;
 pub mod motion;
 pub mod race;
 pub mod three;
@@ -23,8 +24,12 @@ pub fn start() {
     }
     paquets::hydrate(&crate::islands::ISLANDS);
     motion::init();
-    race::init();
-    three::init();
+    // Le modèle 3D professionnel, s'il y en a un, puis les scènes 3D.
+    wasm_bindgen_futures::spawn_local(async {
+        model::load().await;
+        race::init();
+        three::init();
+    });
 }
 
 pub fn window() -> web_sys::Window {
