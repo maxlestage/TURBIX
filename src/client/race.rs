@@ -11,7 +11,7 @@ use paquets::scene::*;
 use wasm_bindgen::JsCast;
 use web_sys::HtmlElement;
 
-use super::three::{daylight, on_screen, renderer};
+use super::three::{banners, daylight, on_screen, renderer, sky_dome, tire_wall, trees};
 use super::{all, document, on, reduced_motion};
 use crate::kart3d::{self, Builder, Kart, Look, textures};
 
@@ -73,7 +73,7 @@ struct Race {
 impl Race {
     fn new() -> Race {
         let mut scene = Scene::new();
-        scene.background = Some(Color::hex(0x7ec8ff));
+        sky_dome(&mut scene, 140.0, Vector3::new(-0.6, 0.12, -1.0));
         daylight(&mut scene, Vector3::new(20.0, 40.0, 14.0), 14.0);
         let tex = textures();
         let points = track();
@@ -164,8 +164,6 @@ impl Race {
         ));
         scene[lake].scale = Vector3::new(1.0, 1.0, 0.42);
         scene[lake].position.y = 0.02;
-        let mut trunks = Builder::new();
-        let mut leaves = Builder::new();
         let mut rng = 11u32;
         let mut random = move || {
             rng ^= rng << 13;
@@ -173,46 +171,44 @@ impl Race {
             rng ^= rng << 5;
             (rng % 10_000) as f32 / 10_000.0
         };
-        let mut placed = 0;
-        while placed < 46 {
-            let x = random() * 140.0 - 70.0;
-            let z = random() * 100.0 - 50.0;
+        let mut spots = Vec::new();
+        while spots.len() < 90 {
+            let x = random() * 160.0 - 80.0;
+            let z = random() * 120.0 - 60.0;
             let p = Vector3::new(x, 0.0, z);
             let near = points
                 .iter()
                 .step_by(4)
-                .any(|q| (*q - p).length() < ROAD + 3.5);
+                .any(|q| (*q - p).length() < ROAD + 4.5);
             let in_lake = (x / 11.0).powi(2) + (z / 4.6).powi(2) < 1.3;
             if near || in_lake {
                 continue;
             }
-            let h = 1.6 + random() * 1.6;
-            trunks.tube(p, p + Vector3::new(0.0, h, 0.0), 0.22, 7);
-            let r = 1.2 + random() * 0.9;
-            leaves.sphere(
-                p + Vector3::new(0.0, h + r * 0.6, 0.0),
-                r,
-                Vector3::new(1.0, 1.1, 1.0),
-                10,
-            );
-            leaves.sphere(
-                p + Vector3::new(0.4, h + r * 1.2, 0.2),
-                r * 0.6,
-                Vector3::new(1.0, 1.0, 1.0),
-                8,
-            );
-            placed += 1;
+            let size = 3.5 + random() * 4.0;
+            spots.push((p, size, random() < 0.6));
         }
-        let id = scene.add(Mesh::new(
-            trunks.build(),
-            MeshStandardMaterial::new().color(0x8a5a3c).roughness(0.9),
-        ));
-        scene[id].cast_shadow = true;
-        let id = scene.add(Mesh::new(
-            leaves.build(),
-            MeshStandardMaterial::new().color(0x1f9a4c).roughness(0.85),
-        ));
-        scene[id].cast_shadow = true;
+        trees(&mut scene, &spots);
+        // Des murs de pneus à l'extérieur des virages, des banderoles le long des droites.
+        let mut wall = Vec::new();
+        let mut boards = Vec::new();
+        for i in (0..SAMPLES).step_by(2) {
+            let a = points[(i + SAMPLES - 4) % SAMPLES];
+            let b = points[i];
+            let c = points[(i + 4) % SAMPLES];
+            let bend = (b - a).normalize().cross((c - b).normalize()).y;
+            let d = (c - a).normalize();
+            let side = Vector3::new(-d.z, 0.0, d.x);
+            // L'extérieur du virage est du côté opposé à la courbure.
+            let out = if bend > 0.0 { side * -1.0 } else { side };
+            if bend.abs() > 0.012 {
+                wall.push(b + out * (ROAD + 2.2));
+            } else if i % 24 == 0 {
+                let yaw = -(d.z.atan2(d.x));
+                boards.push((b + out * (ROAD + 3.0), yaw));
+            }
+        }
+        tire_wall(&mut scene, &wall);
+        banners(&mut scene, &boards);
         // La tribune, le long de la ligne droite de départ, et son public coloré.
         let stand_at = points[0] + side * (ROAD + 14.0);
         let mut stand = Builder::new();
