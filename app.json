@@ -1,0 +1,21 @@
+{
+  "name": "TURBIX",
+  "description": "TURBIX — Race. Drift. Dominate. Le site de présentation du jeu de karting arcade mobile, écrit en Rust avec Paquets.",
+  "repository": "https://github.com/maxlestage/TURBIX",
+  "logo": "https://raw.githubusercontent.com/maxlestage/TURBIX/master/public/assets/icons/icon-192.png",
+  "keywords": [
+    "rust",
+    "paquets",
+    "wasm",
+    "karting",
+    "game",
+    "pwa"
+  ],
+  "stack": "heroku-26",
+  "buildpacks": [
+    {
+      "url": "emk/rust"
+    }
+  ],
+  "success_url": "/"
+}

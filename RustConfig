@@ -1,0 +1,9 @@
+# Heroku avec le buildpack emk/rust
+# (https://elements.heroku.com/buildpacks/emk/heroku-buildpack-rust).
+#
+# Le buildpack lit ce fichier, installe Rust (la dernière version stable), puis lancerait
+# un simple `cargo build --release`. Ce build est sauté : heroku-build.sh construit le
+# serveur ET le paquet WebAssembly du navigateur, une fois Rust installé.
+VERSION=stable
+RUST_SKIP_BUILD=1
+trap 'status=$?; if [ "$status" -eq 0 ]; then ENV_DIR="$ENV_DIR" bash "$BUILD_DIR/heroku-build.sh" || exit 1; fi' EXIT

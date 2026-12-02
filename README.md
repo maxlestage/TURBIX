@@ -1,1 +1,146 @@
-# TURBIX
+<div align="center">
+
+<img src="public/assets/og-image.png" alt="TURBIX — Race. Drift. Dominate." width="100%"/>
+
+# 🏎️🔥 TURBIX
+
+**Race. Drift. Dominate.**
+
+Le site de présentation de TURBIX, le jeu de karting arcade 3D pour iOS et Android.
+Écrit **uniquement en Rust** avec [Paquets](https://github.com/maxlestage/Paquets),
+en 2D, avec énormément d'animations. Français · English · Español.
+
+[Site sur Heroku](https://turbix-4c794125346e.herokuapp.com/) ·
+[Site sur GitHub Pages](https://maxlestage.github.io/TURBIX/)
+
+</div>
+
+---
+
+## Ce qu'il y a sur le site
+
+| | |
+|---|---|
+| 🚦 **Introduction** | feux de départ 3‑2‑1‑GO!, puis le rideau se lève (une fois par visite) |
+| 🌅 **Héros** | coucher de soleil rétro, étoiles, nuages, collines en parallaxe, kart qui roule avec flammes et fumée |
+| 🏁 **Course 2D en direct** | une mini‑course de cinq karts dessinée dans un `<canvas>` par Rust/WebAssembly : dérapages, étincelles, boîtes mystère, plaques turbo ; un appui déclenche un turbo |
+| 🎨 **Garage interactif** | un îlot WebAssembly : peinture, roues, carrosserie, aileron, effet, et les statistiques qui suivent |
+| 🧨 **Objets** | missile, éclair, bouclier et turbo animés |
+| 🗺️ **Huit univers** | îles, ville futuriste, neige, désert, volcan, eau, fantastique, nuit : chacun avec ses particules |
+| 🧑‍🚀 **Pilotes** | six personnages originaux (Blaze, Nova, Rivet, Kumo, Pepper, Volta) |
+| 🏆 **Modes, progression, fiche technique, FAQ** | tout le contenu du dossier de présentation |
+| 📲 **PWA** | installable sur l'écran d'accueil, utilisable hors ligne, une icône et un manifeste par langue |
+| 🦶 **Pied de page complet** | marque, boutiques, statut, installation, 5 colonnes de liens, plateformes, langue, mentions légales, confidentialité, plan du site |
+
+**Mobile first** : chaque règle CSS vise d'abord un écran de 320 px ; aucun défilement
+horizontal, vérifié de 320 à 1 280 px. Les animations respectent
+`prefers-reduced-motion`.
+
+## Comment c'est fait
+
+| Partie | Où |
+|---|---|
+| Serveur, pages, export statique | `src/server/` (une `paquets::App`, pages rendues par Active) |
+| Textes en trois langues | `src/i18n.rs` (une traduction oubliée ne compile pas) |
+| Îlot du garage | `src/islands.rs` (rendu par le serveur, hydraté dans le navigateur) |
+| Animations et course 2D | `src/client/` (Rust compilé en WebAssembly) |
+| Icônes, logo, kart SVG | `src/icons.rs` |
+| Styles et animations CSS | `public/site.css` |
+| Logo, icônes PWA, image Open Graph | `public/assets/` |
+
+Routes : `/` (redirige vers la langue du navigateur), `/{fr,en,es}/`,
+`/{lang}/legal/`, `/{lang}/privacy/`, `/sitemap.xml`, `/robots.txt`,
+`/manifest.webmanifest`, `/sw.js`.
+
+## Tout faire depuis un téléphone
+
+Il n'y a besoin d'aucun ordinateur : tout se règle sur github.com et heroku.com, depuis
+le navigateur du téléphone (ou l'application GitHub).
+
+### 1. Fusion automatique dans `master`
+
+Rien à faire. Chaque push lance la [CI](.github/workflows/ci.yml) (formatage, clippy
+serveur et navigateur, tests, WebAssembly, export statique). Quand tout est vert, la
+branche est **fusionnée automatiquement dans `master`** (sauf les branches `wip/...`),
+puis GitHub Pages et Heroku sont déployés.
+
+### 2. GitHub Pages
+
+Une seule fois : **Settings → Pages → Build and deployment → Source : GitHub Actions**.
+Le workflow [`pages.yml`](.github/workflows/pages.yml) publie ensuite chaque version de
+`master` sur <https://maxlestage.github.io/TURBIX/>. Pour le relancer à la main :
+**Actions → Deploy to GitHub Pages → Run workflow**.
+
+### 3. Heroku (buildpack `emk/rust`)
+
+L'application Heroku `turbix` existe déjà, sur la pile `heroku-26` avec le buildpack
+[`emk/rust`](https://elements.heroku.com/buildpacks/emk/heroku-buildpack-rust).
+Pour que chaque fusion la redéploie :
+
+1. Heroku → avatar → **Account settings** → **API Key** → **Reveal**, copiez la clé ;
+2. GitHub → **Settings → Secrets and variables → Actions → New repository secret** :
+   nom `HEROKU_API_KEY`, valeur la clé.
+
+C'est tout. Le workflow [`heroku.yml`](.github/workflows/heroku.yml) passe par l'API
+Platform de Heroku (pas de ligne de commande), copie les dépendances dans l'archive
+(`cargo vendor`) et laisse Heroku construire avec [`RustConfig`](RustConfig),
+[`heroku-build.sh`](heroku-build.sh) et [`Procfile`](Procfile). Variables facultatives :
+`HEROKU_APP_NAME` (`turbix` par défaut), `HEROKU_REGION` (`eu` par défaut).
+
+Sans GitHub Actions : Heroku → `turbix` → **Deploy** → **GitHub** → choisir ce dépôt →
+**Enable Automatic Deploys** sur `master`.
+
+### Dépôts privés (facultatif)
+
+Si un jour des dépôts de Paquets deviennent privés, ajoutez le secret `REPOS_TOKEN`
+(un jeton GitHub en lecture seule sur ces dépôts) : la CI, Pages et Heroku l'utilisent
+tout seuls.
+
+## Développer
+
+```sh
+# 1. Le paquet du navigateur (animations, course, garage) → pkg/
+rustup target add wasm32-unknown-unknown
+cargo build --lib --target wasm32-unknown-unknown --profile wasm-release
+wasm-bindgen --target web --no-typescript --out-dir pkg \
+  target/wasm32-unknown-unknown/wasm-release/turbix.wasm
+
+# 2. Le serveur, sur http://localhost:3000 ($PORT sur Heroku)
+cargo run --release
+
+# 3. L'export statique (ce que publie GitHub Pages)
+BASE_PATH=/TURBIX cargo run --release -- export dist
+
+# Vérifications
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo clippy --lib --target wasm32-unknown-unknown -- -D warnings
+cargo test
+```
+
+`wasm-bindgen-cli` doit avoir la version de `wasm-bindgen` de `Cargo.lock` (`0.2.130`).
+
+---
+
+## English
+
+The TURBIX showcase website, written **only in Rust** with Paquets: server-rendered
+pages in French, English and Spanish, a live 2D race and a kart garage in WebAssembly,
+dozens of CSS animations, an installable offline PWA and a complete footer. Mobile
+first, with no horizontal scrolling. Every green push is merged into `master`, then
+deployed to GitHub Pages (enable *Settings → Pages → Source: GitHub Actions* once) and
+to Heroku with the `emk/rust` buildpack (add the `HEROKU_API_KEY` secret once).
+
+## Español
+
+El sitio de presentación de TURBIX, escrito **solo en Rust** con Paquets: páginas en
+francés, inglés y español, una carrera 2D en directo y un garaje de karts en
+WebAssembly, decenas de animaciones CSS, una PWA instalable que funciona sin conexión y
+un pie de página completo. Pensado primero para el móvil, sin desplazamiento
+horizontal. Cada push en verde se fusiona en `master` y se despliega en GitHub Pages
+(activa una vez *Settings → Pages → Source: GitHub Actions*) y en Heroku con el
+buildpack `emk/rust` (añade una vez el secreto `HEROKU_API_KEY`).
+
+## Licence
+
+© 2026 Maxime Nathan Lestage. Tous droits réservés.
