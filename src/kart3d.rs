@@ -845,6 +845,8 @@ pub struct Kart {
     pub fx: [ObjectId; 3],
     /// Le pilote, qui se penche dans les virages.
     pub driver: ObjectId,
+    /// Les roues d'un modèle importé, qui tournent toutes.
+    pub spinners: Vec<ObjectId>,
     pub look: Look,
 }
 
@@ -1209,9 +1211,104 @@ fn bodywork(
     ids
 }
 
+/// Les effets, à la sortie du silencieux (flammes), sous le châssis (étincelles) et aux
+/// pneus arrière (fumée).
+fn effects(scene: &mut Scene, body: ObjectId) -> [ObjectId; 3] {
+    [0, 1, 2].map(|kind| {
+        let group = scene.add_to(body, Group::new());
+        match kind {
+            0 => {
+                scene[group].position = v(-0.72, 0.28, -0.06);
+                scene[group].rotation.y = -PI / 2.0;
+                let mut flame = Builder::new();
+                flame.loft(
+                    Vector3::ZERO,
+                    &[
+                        sec(-0.32, 0.0, 0.005, 0.005, 2.0),
+                        sec(-0.16, 0.0, 0.045, 0.045, 2.0),
+                        sec(0.0, 0.0, 0.035, 0.035, 2.0),
+                        sec(0.01, 0.0, 0.01, 0.01, 2.0),
+                    ],
+                    12,
+                );
+                add(
+                    scene,
+                    group,
+                    &flame,
+                    MeshBasicMaterial::new()
+                        .color(0xff7a1a)
+                        .transparent(true)
+                        .opacity(0.8),
+                    false,
+                );
+                let mut core = Builder::new();
+                core.loft(
+                    Vector3::ZERO,
+                    &[
+                        sec(-0.16, 0.0, 0.005, 0.005, 2.0),
+                        sec(-0.07, 0.0, 0.025, 0.025, 2.0),
+                        sec(0.0, 0.0, 0.022, 0.022, 2.0),
+                        sec(0.01, 0.0, 0.008, 0.008, 2.0),
+                    ],
+                    12,
+                );
+                add(
+                    scene,
+                    group,
+                    &core,
+                    MeshBasicMaterial::new().color(0x8fd0ff),
+                    false,
+                );
+            }
+            1 => {
+                scene[group].position = v(-0.55, 0.02, 0.0);
+                for k in 0..10 {
+                    let mut spark = Builder::new();
+                    spark.sphere(Vector3::ZERO, 0.008, v(2.5, 1.0, 1.0), 6);
+                    let id = add(
+                        scene,
+                        group,
+                        &spark,
+                        MeshBasicMaterial::new().color(if k % 2 == 0 {
+                            0xffd37a
+                        } else {
+                            0xffa23a
+                        }),
+                        false,
+                    );
+                    scene[id].name = "particle".into();
+                }
+            }
+            _ => {
+                scene[group].position = v(REAR_X - 0.1, 0.06, 0.0);
+                for k in 0..8 {
+                    let mut puff = Builder::new();
+                    puff.sphere(Vector3::ZERO, 0.08, v(1.0, 1.0, 1.0), 8);
+                    let id = add(
+                        scene,
+                        group,
+                        &puff,
+                        MeshStandardMaterial::new()
+                            .color(0xdcdce4)
+                            .roughness(1.0)
+                            .transparent(true)
+                            .opacity(0.35),
+                        false,
+                    );
+                    scene[id].name = format!("particle{k}");
+                }
+            }
+        }
+        group
+    })
+}
+
 /// Construit un kart dans `scene` ; `detail` règle la finesse (10 pour une course, 24
 /// pour le garage).
 pub fn build(scene: &mut Scene, paint: u32, look: Look, detail: u32) -> Kart {
+    if let Some(model) = MODEL.with(|m| m.borrow().clone()) {
+        return from_model(scene, &model, paint, look);
+    }
     let d = detail.max(8);
     let tex = textures();
     let root = scene.add(Group::new());
@@ -1754,95 +1851,7 @@ pub fn build(scene: &mut Scene, paint: u32, look: Look, detail: u32) -> Kart {
         ids
     });
 
-    // Les effets, à la sortie du silencieux (flammes), sous le châssis (étincelles) et aux
-    // pneus arrière (fumée).
-    let fx = [0, 1, 2].map(|kind| {
-        let group = scene.add_to(body, Group::new());
-        match kind {
-            0 => {
-                scene[group].position = v(-0.72, 0.28, -0.06);
-                scene[group].rotation.y = -PI / 2.0;
-                let mut flame = Builder::new();
-                flame.loft(
-                    Vector3::ZERO,
-                    &[
-                        sec(-0.32, 0.0, 0.005, 0.005, 2.0),
-                        sec(-0.16, 0.0, 0.045, 0.045, 2.0),
-                        sec(0.0, 0.0, 0.035, 0.035, 2.0),
-                        sec(0.01, 0.0, 0.01, 0.01, 2.0),
-                    ],
-                    12,
-                );
-                add(
-                    scene,
-                    group,
-                    &flame,
-                    MeshBasicMaterial::new()
-                        .color(0xff7a1a)
-                        .transparent(true)
-                        .opacity(0.8),
-                    false,
-                );
-                let mut core = Builder::new();
-                core.loft(
-                    Vector3::ZERO,
-                    &[
-                        sec(-0.16, 0.0, 0.005, 0.005, 2.0),
-                        sec(-0.07, 0.0, 0.025, 0.025, 2.0),
-                        sec(0.0, 0.0, 0.022, 0.022, 2.0),
-                        sec(0.01, 0.0, 0.008, 0.008, 2.0),
-                    ],
-                    12,
-                );
-                add(
-                    scene,
-                    group,
-                    &core,
-                    MeshBasicMaterial::new().color(0x8fd0ff),
-                    false,
-                );
-            }
-            1 => {
-                scene[group].position = v(-0.55, 0.02, 0.0);
-                for k in 0..10 {
-                    let mut spark = Builder::new();
-                    spark.sphere(Vector3::ZERO, 0.008, v(2.5, 1.0, 1.0), 6);
-                    let id = add(
-                        scene,
-                        group,
-                        &spark,
-                        MeshBasicMaterial::new().color(if k % 2 == 0 {
-                            0xffd37a
-                        } else {
-                            0xffa23a
-                        }),
-                        false,
-                    );
-                    scene[id].name = "particle".into();
-                }
-            }
-            _ => {
-                scene[group].position = v(REAR_X - 0.1, 0.06, 0.0);
-                for k in 0..8 {
-                    let mut puff = Builder::new();
-                    puff.sphere(Vector3::ZERO, 0.08, v(1.0, 1.0, 1.0), 8);
-                    let id = add(
-                        scene,
-                        group,
-                        &puff,
-                        MeshStandardMaterial::new()
-                            .color(0xdcdce4)
-                            .roughness(1.0)
-                            .transparent(true)
-                            .opacity(0.35),
-                        false,
-                    );
-                    scene[id].name = format!("particle{k}");
-                }
-            }
-        }
-        group
-    });
+    let fx = effects(scene, body);
 
     let mut kart = Kart {
         root,
@@ -1857,6 +1866,7 @@ pub fn build(scene: &mut Scene, paint: u32, look: Look, detail: u32) -> Kart {
         spoilers,
         fx,
         driver,
+        spinners: Vec::new(),
         look: Look {
             body: 9,
             ..Look::default()
@@ -1902,6 +1912,9 @@ impl Kart {
             scene[*id].rotation.z = -angle;
         }
         scene[self.axle].rotation.z = -angle;
+        for id in &self.spinners {
+            scene[*id].rotation.z = -angle;
+        }
     }
 
     /// Braque les roues avant et le volant (radians, positif à gauche).
@@ -2011,5 +2024,280 @@ mod tests {
         assert!(ink("T", 0, 0, 1, 0, 6));
         assert!(!ink("T", 0, 0, 1, 0, 0));
         assert_eq!(text_width("TURBIX", 1), 35);
+    }
+}
+
+// ----- Modèle importé (glTF) ----------------------------------------------------------------
+
+/// Une pièce d'un modèle importé, prête à être placée dans une scène.
+pub struct Part {
+    pub geometry: Geometry,
+    pub material: Material,
+    /// Une roue : elle tourne autour de son centre `pivot` (selon `z`).
+    pub wheel: bool,
+    /// Une roue avant : elle braque aussi.
+    pub front: bool,
+    pub pivot: Vector3,
+    /// Une pièce peinte : elle prend la couleur choisie au garage.
+    pub paint: bool,
+}
+
+/// Un modèle importé, mis à l'échelle et orienté comme les karts du site.
+pub struct Prepared {
+    pub parts: Vec<Part>,
+}
+
+thread_local! {
+    static MODEL: RefCell<Option<std::rc::Rc<Prepared>>> = const { RefCell::new(None) };
+}
+
+/// À partir de maintenant, [`build`] construit les karts avec ce modèle.
+pub fn use_model(model: Prepared) {
+    MODEL.with(|m| *m.borrow_mut() = Some(std::rc::Rc::new(model)));
+}
+
+/// Les noms qui désignent une roue et une pièce peinte.
+fn is_wheel(name: &str) -> bool {
+    let n = name.to_lowercase();
+    ["wheel", "tire", "tyre", "roue", "pneu", "rim", "jante"]
+        .iter()
+        .any(|w| n.contains(w))
+        && !n.contains("steering")
+        && !n.contains("volant")
+}
+
+fn is_paint(name: &str) -> bool {
+    let n = name.to_lowercase();
+    [
+        "paint", "body", "carros", "livery", "livree", "fairing", "bodywork",
+    ]
+    .iter()
+    .any(|w| n.contains(w))
+}
+
+/// Une couleur linéaire (comme dans glTF).
+fn linear(c: [f32; 3]) -> paquets::scene::Color {
+    paquets::scene::Color {
+        r: c[0],
+        g: c[1],
+        b: c[2],
+    }
+}
+
+/// Prépare un modèle glTF : il est tourné pour regarder vers `+x` (la plus grande
+/// longueur à l'horizontale ; `yaw` en degrés pour corriger), mis à la longueur d'un
+/// kart (1,85 m), centré et posé au sol. `images` : l'adresse de chaque image du modèle.
+pub fn prepare(
+    model: &crate::gltf::Model,
+    images: &[Option<String>],
+    yaw: Option<f32>,
+) -> Prepared {
+    // Les bornes du modèle tel qu'il est.
+    let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+    for p in &model.primitives {
+        for v in p.positions.chunks(3) {
+            for k in 0..3 {
+                lo[k] = lo[k].min(v[k]);
+                hi[k] = hi[k].max(v[k]);
+            }
+        }
+    }
+    let size = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
+    // glTF regarde vers +z : un quart de tour l'amène vers +x, sauf si le modèle est
+    // déjà plus long selon x.
+    let auto = if size[2] > size[0] { 90.0f32 } else { 0.0 };
+    let angle = (auto + yaw.unwrap_or(0.0)).to_radians();
+    let (sn, cs) = angle.sin_cos();
+    let length = size[0].max(size[2]).max(1e-4);
+    let scale = 1.85 / length;
+    let center = [(lo[0] + hi[0]) / 2.0, lo[1], (lo[2] + hi[2]) / 2.0];
+    let place = |x: f32, y: f32, z: f32| {
+        let (x, y, z) = (
+            (x - center[0]) * scale,
+            (y - center[1]) * scale,
+            (z - center[2]) * scale,
+        );
+        v(x * cs + z * sn, y, -x * sn + z * cs)
+    };
+    let turn = |x: f32, y: f32, z: f32| v(x * cs + z * sn, y, -x * sn + z * cs);
+    let texture = |r: Option<crate::gltf::TextureRef>, color: bool| {
+        let url = images.get(r?.image)?.clone()?;
+        let mut t = Texture::from_url(url).flip_y(false).wrap(
+            paquets::scene::Wrapping::Repeat,
+            paquets::scene::Wrapping::Repeat,
+        );
+        if !color {
+            t.color_space = paquets::scene::ColorSpace::Linear;
+        }
+        Some(t)
+    };
+    let mut parts = Vec::new();
+    for p in &model.primitives {
+        let data = p
+            .material
+            .and_then(|m| model.materials.get(m))
+            .cloned()
+            .unwrap_or_default();
+        let wheel = is_wheel(&p.name) || is_wheel(&data.name);
+        let paint = !wheel && (is_paint(&p.name) || is_paint(&data.name));
+        let mut positions = Vec::with_capacity(p.positions.len());
+        let (mut plo, mut phi) = ([f32::MAX; 3], [f32::MIN; 3]);
+        for c in p.positions.chunks(3) {
+            let q = place(c[0], c[1], c[2]);
+            for (k, value) in [q.x, q.y, q.z].into_iter().enumerate() {
+                plo[k] = plo[k].min(value);
+                phi[k] = phi[k].max(value);
+            }
+            positions.extend_from_slice(&[q.x, q.y, q.z]);
+        }
+        let pivot = if wheel {
+            v(
+                (plo[0] + phi[0]) / 2.0,
+                (plo[1] + phi[1]) / 2.0,
+                (plo[2] + phi[2]) / 2.0,
+            )
+        } else {
+            Vector3::ZERO
+        };
+        if wheel {
+            for c in positions.chunks_mut(3) {
+                c[0] -= pivot.x;
+                c[1] -= pivot.y;
+                c[2] -= pivot.z;
+            }
+        }
+        let mut normals = Vec::with_capacity(p.normals.len());
+        for n in p.normals.chunks(3) {
+            let q = turn(n[0], n[1], n[2]);
+            normals.extend_from_slice(&[q.x, q.y, q.z]);
+        }
+        let geometry = BufferGeometry::new(positions, normals, p.uvs.clone(), p.indices.clone());
+        let [r, g, b, a] = data.base_color;
+        let mut material = MeshStandardMaterial::new()
+            .color(linear([r, g, b]))
+            .metalness(data.metallic)
+            .roughness(data.roughness)
+            .emissive(linear(data.emissive));
+        if let Some(t) = texture(data.base_texture, true) {
+            material = material.map(t);
+        }
+        if let Some(t) = texture(data.metal_rough_texture, false) {
+            material = material.roughness_metalness_map(t);
+        }
+        if let Some(t) = texture(data.normal_texture, false) {
+            material = material
+                .normal_map(t)
+                .normal_scale(data.normal_scale, data.normal_scale);
+        }
+        if let Some(t) = texture(data.emissive_texture, true) {
+            material = material.emissive_map(t);
+        }
+        match data.alpha_mode.as_str() {
+            "BLEND" => material = material.transparent(true).opacity(a),
+            "MASK" => material = material.alpha_test(data.alpha_cutoff),
+            _ => {}
+        }
+        if data.double_sided {
+            material = material.side(paquets::scene::Side::Double);
+        }
+        parts.push(Part {
+            geometry,
+            material: material.into(),
+            wheel,
+            front: wheel && pivot.x > 0.0,
+            pivot,
+            paint,
+        });
+    }
+    Prepared { parts }
+}
+
+/// Construit un kart à partir du modèle importé : les roues tournent (et braquent à
+/// l'avant), les pièces peintes prennent la couleur choisie.
+pub fn from_model(scene: &mut Scene, model: &Prepared, paint: u32, look: Look) -> Kart {
+    let root = scene.add(Group::new());
+    let body = scene.add_to(root, Group::new());
+    let driver = scene.add_to(body, Group::new());
+    let empty = |scene: &mut Scene, parent: ObjectId| scene.add_to(parent, Group::new());
+    let mut paint_ids = Vec::new();
+    let mut spinners = Vec::new();
+    let mut steer = Vec::new();
+    for part in &model.parts {
+        let mut material = part.material.clone();
+        if part.paint {
+            material.surface_mut().color = paint.into();
+        }
+        let mesh = Mesh::new(part.geometry.clone(), material);
+        let id = if part.wheel {
+            let parent = if part.front {
+                let pivot = scene.add_to(root, Group::new());
+                scene[pivot].position = part.pivot;
+                steer.push(pivot);
+                pivot
+            } else {
+                root
+            };
+            let spinner = scene.add_to(parent, Group::new());
+            if !part.front {
+                scene[spinner].position = part.pivot;
+            }
+            spinners.push(spinner);
+            scene.add_to(spinner, mesh)
+        } else {
+            scene.add_to(body, mesh)
+        };
+        scene[id].cast_shadow = true;
+        scene[id].receive_shadow = true;
+        if part.paint {
+            paint_ids.push(id);
+        }
+    }
+    let dummy = empty(scene, root);
+    let fx = effects(scene, body);
+    let mut kart = Kart {
+        root,
+        body,
+        paint: paint_ids,
+        bodies: [dummy; 3],
+        wheels: [[dummy; 4]; 3],
+        wheel_sets: [dummy; 3],
+        axle: dummy,
+        steer,
+        wheel: dummy,
+        spoilers: [dummy; 3],
+        fx,
+        driver,
+        spinners,
+        look: Look {
+            body: 9,
+            ..Look::default()
+        },
+    };
+    kart.set_look(scene, look);
+    // Les choix de carrosserie ne s'appliquent pas à un modèle importé : tout reste visible.
+    scene[dummy].visible = true;
+    kart
+}
+
+#[cfg(test)]
+mod model_tests {
+    use super::*;
+
+    #[test]
+    fn an_imported_model_is_placed_like_a_kart() {
+        let model = crate::gltf::load(&crate::gltf::tests::sample_glb()).unwrap();
+        let prepared = prepare(&model, &[Some("blob:kart".into())], None);
+        assert_eq!(prepared.parts.len(), 1);
+        let part = &prepared.parts[0];
+        // Le triangle s'appelle « wheel_front_left » : c'est une roue, avec un pivot.
+        assert!(part.wheel);
+        // Sa matière s'appelle « paint », mais une roue n'est jamais repeinte.
+        assert!(!part.paint);
+        let mut scene = Scene::new();
+        let kart = from_model(&mut scene, &prepared, 0xff0000, Look::default());
+        assert_eq!(kart.spinners.len(), 1);
+        kart.spin(&mut scene, 1.0);
+        kart.steer(&mut scene, 0.2);
+        kart.set_paint(&mut scene, 0x00ff00);
     }
 }

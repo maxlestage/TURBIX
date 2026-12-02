@@ -3,6 +3,7 @@
 //! navigateur (wasm32).
 
 pub mod data;
+pub mod gltf;
 pub mod i18n;
 pub mod icons;
 pub mod islands;
