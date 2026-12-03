@@ -427,7 +427,10 @@ pub fn karts(props: &str) -> Node {
 /// Les 50 circuits : une mini-carte par tracé, filtrables par monde ; « Essayer en 3D »
 /// fait rouler la course sur ce circuit.
 pub fn circuits(props: &str) -> Node {
-    use crate::roster::{CIRCUITS, PALETTES, length, svg_path, svg_start};
+    use crate::roster::{
+        CIRCUITS, PALETTES, length, secret, svg_bridge, svg_path, svg_secret, svg_secret_mid,
+        svg_start,
+    };
     let lang = lang(props);
     let t = lang.texts();
     let worlds: &'static [&'static str] = Box::leak(
@@ -449,6 +452,8 @@ pub fn circuits(props: &str) -> Node {
                 .children(CIRCUITS.iter().enumerate().map(move |(i, c)| {
                     let pal = PALETTES[c.world];
                     let (sx, sy) = svg_start(i, 100.0);
+                    let (kx, ky) = svg_secret_mid(i, 100.0);
+                    let saved = secret(i).saved.round() as i32;
                     let km = format!("{:.1}", length(i) / 1000.0);
                     let km = if lang == Lang::En {
                         km
@@ -474,6 +479,16 @@ pub fn circuits(props: &str) -> Node {
                                 .child(path().class("circuit__road").attr("d", svg_path(i, 100.0)))
                                 .child(
                                     path()
+                                        .class("circuit__secret")
+                                        .attr("d", svg_secret(i, 100.0)),
+                                )
+                                .child(
+                                    path()
+                                        .class("circuit__bridge")
+                                        .attr("d", svg_bridge(i, 100.0)),
+                                )
+                                .child(
+                                    path()
                                         .class("circuit__line")
                                         .attr("d", svg_path(i, 100.0))
                                         .attr("pathLength", "100"),
@@ -484,6 +499,13 @@ pub fn circuits(props: &str) -> Node {
                                         .attr("cx", format!("{sx:.1}"))
                                         .attr("cy", format!("{sy:.1}"))
                                         .attr("r", "4"),
+                                )
+                                .child(
+                                    circle()
+                                        .class("circuit__key")
+                                        .attr("cx", format!("{kx:.1}"))
+                                        .attr("cy", format!("{ky:.1}"))
+                                        .attr("r", "4.5"),
                                 ),
                         )
                         .child(
@@ -500,6 +522,24 @@ pub fn circuits(props: &str) -> Node {
                                                 .attr("title", t.difficulty_label)
                                                 .text("★".repeat(c.difficulty as usize)),
                                         ),
+                                )
+                                .child(
+                                    p().class("circuit__secret-name")
+                                        .child(span().attr("aria-hidden", "true").text("🔑 "))
+                                        .text(format!(
+                                            "{}{} ",
+                                            t.secret_label,
+                                            if lang == Lang::Fr { " :" } else { ":" }
+                                        ))
+                                        .child(b().text(t.secrets[i])),
+                                )
+                                .child(
+                                    ul().class("circuit__tags")
+                                        .child(
+                                            li().text(format!("{} −{saved} m", t.shortcut_label)),
+                                        )
+                                        .child(li().text(t.tunnel_label))
+                                        .child(li().text(t.bridge_label)),
                                 )
                                 .child(
                                     button()

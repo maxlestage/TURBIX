@@ -921,6 +921,12 @@ fn race(t: &Texts) -> Element {
                             .text(t.race_boost),
                     )
                     .child(
+                        div()
+                            .class("race__secret")
+                            .attr("aria-hidden", "true")
+                            .child(span().text(t.secret_found)),
+                    )
+                    .child(
                         p().class("race__hint")
                             .child(icon("bolt"))
                             .text(t.race_hint),

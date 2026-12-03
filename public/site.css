@@ -5923,6 +5923,131 @@ ol {
   font-size: 0.8rem;
 }
 
+/* Le passage secret et le pont, sur la carte du circuit. */
+.circuit__secret {
+  fill: none;
+  stroke: #ffc83a;
+  stroke-width: 4.5;
+  stroke-linecap: round;
+  stroke-dasharray: 2 5;
+  filter: drop-shadow(0 0 2px rgba(255, 200, 58, 0.9));
+  animation: secret-dash 1.6s linear infinite;
+}
+
+@keyframes secret-dash {
+  to {
+    stroke-dashoffset: -14;
+  }
+}
+
+.circuit__bridge {
+  fill: none;
+  stroke: #fff4dc;
+  stroke-width: 9;
+  stroke-linecap: butt;
+  opacity: 0.85;
+}
+
+.circuit__key {
+  fill: #ffc83a;
+  stroke: #1a0b2e;
+  stroke-width: 1.6;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: key-pulse 1.4s var(--bounce) infinite alternate;
+}
+
+@keyframes key-pulse {
+  to {
+    transform: scale(1.3);
+  }
+}
+
+.circuit__secret-name {
+  margin: 0.2rem 0 0;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.circuit__secret-name b {
+  color: #ffc83a;
+}
+
+.circuit__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin: 0.25rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.circuit__tags li {
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.06);
+  font-size: 0.68rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.circuit__tags li:first-child {
+  border-color: rgba(255, 200, 58, 0.6);
+  color: #ffc83a;
+}
+
+/* La bannière du passage secret, dans la course. */
+.race__secret {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.race__secret span {
+  padding: 0.4rem 1rem;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #8a4dff, #ff2e88);
+  box-shadow: 0 0 0 3px #ffc83a, 0 10px 30px rgba(138, 77, 255, 0.6);
+  font-family: var(--display);
+  font-size: clamp(1.1rem, 6vw, 2.4rem);
+  color: #ffe9a8;
+  text-align: center;
+  text-shadow: 0 3px 0 #1a0b2e;
+}
+
+.race__frame.is-secret .race__secret {
+  animation: secret-pop 2.4s var(--bounce);
+}
+
+@keyframes secret-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(20px) scale(0.4) rotate(-6deg);
+  }
+
+  15% {
+    opacity: 1;
+    transform: translateY(0) scale(1.1) rotate(2deg);
+  }
+
+  80% {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  100% {
+    opacity: 0;
+    transform: translateY(-20px) scale(0.9);
+  }
+}
+
 /* Le nom du circuit en piste, dans l'interface de la course. */
 .race__hud {
   display: grid;

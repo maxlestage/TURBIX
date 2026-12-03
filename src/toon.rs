@@ -31,7 +31,41 @@ fn shiny(color: u32) -> MeshStandardMaterial {
         .metalness(0.1)
 }
 
+/// L'épaisseur du trait de contour, en mètres.
+pub const INK: f32 = 0.011;
+
+/// La couleur du trait : un violet très sombre, plus doux que le noir.
+pub const INK_COLOR: u32 = 0x1c1228;
+
+/// Pose une pièce et son trait de contour.
 fn place(
+    scene: &mut Scene,
+    parent: ObjectId,
+    b: &Builder,
+    material: impl Into<Material>,
+) -> ObjectId {
+    let id = place_plain(scene, parent, b, material);
+    ink(scene, parent, b, INK);
+    id
+}
+
+/// Le trait de contour d'une pièce (la coque gonflée, vue par l'arrière).
+pub fn ink(scene: &mut Scene, parent: ObjectId, b: &Builder, thick: f32) {
+    if let Some(hull) = b.outline(thick) {
+        scene.add_to(
+            parent,
+            Mesh::new(
+                hull,
+                MeshBasicMaterial::new()
+                    .color(INK_COLOR)
+                    .side(paquets::scene::Side::Back),
+            ),
+        );
+    }
+}
+
+/// Pose une pièce sans contour (reflets, verre, lumières).
+fn place_plain(
     scene: &mut Scene,
     parent: ObjectId,
     b: &Builder,
@@ -188,10 +222,10 @@ pub fn character(
         place(scene, root, &collar, toon(shade(c.outfit, 0.75)));
         let mut badge = Builder::new();
         badge.sphere(s0 + v(0.1, 0.3, -0.08), 0.05, v(0.3, 1.0, 1.0), 12);
-        place(scene, root, &badge, toon(0xffffff));
+        place_plain(scene, root, &badge, toon(0xffffff));
         let mut star = Builder::new();
         star.sphere(s0 + v(0.115, 0.3, -0.08), 0.028, v(0.3, 1.0, 1.0), 10);
-        place(scene, root, &star, shiny(0xffc21f));
+        place_plain(scene, root, &star, shiny(0xffc21f));
     }
 
     // La tête.
@@ -260,13 +294,13 @@ pub fn character(
     for s in [-1.0f32, 1.0] {
         face.sphere(on(s * 0.62, -0.12, -0.01), 0.045, v(0.35, 0.6, 0.9), 8);
     }
-    let face_id = place(scene, root, &face, toon(c.belly));
+    let face_id = place_plain(scene, root, &face, toon(c.belly));
     let _ = face_id;
     let mut blush = Builder::new();
     for s in [-1.0f32, 1.0] {
         blush.sphere(on(s * 0.6, -0.12, -0.004), 0.042, v(0.3, 0.6, 0.9), 10);
     }
-    place(scene, root, &blush, toon(0xff8fb0));
+    place_plain(scene, root, &blush, toon(0xff8fb0));
 
     // Les yeux : grands, blancs, pupilles et reflets ; sur des pédoncules pour l'escargot,
     // derrière un écran pour le robot.
@@ -294,7 +328,7 @@ pub fn character(
         for s in [-1.0f32, 1.0] {
             let mut eye = Builder::new();
             eye.sphere(on(s * 0.25, 0.08, -0.004), 0.04, v(0.4, 1.3, 1.0), 10);
-            place(scene, root, &eye, MeshBasicMaterial::new().color(0x2fe6ff));
+            place_plain(scene, root, &eye, MeshBasicMaterial::new().color(0x2fe6ff));
         }
     } else {
         for s in [-1.0f32, 1.0] {
@@ -343,12 +377,12 @@ pub fn character(
             }
         }
         place(scene, root, &whites, toon(0xffffff));
-        place(scene, root, &irises, shiny(iris));
-        place(scene, root, &pupils, shiny(0x15151c));
+        place_plain(scene, root, &irises, shiny(iris));
+        place_plain(scene, root, &pupils, shiny(0x15151c));
         if !brows.is_empty() {
-            place(scene, root, &brows, toon(shade(c.fur, 0.45).max(0x1a1418)));
+            place_plain(scene, root, &brows, toon(shade(c.fur, 0.45).max(0x1a1418)));
         }
-        place(
+        place_plain(
             scene,
             root,
             &shines,
@@ -440,7 +474,7 @@ pub fn character(
                         );
                     }
                 }
-                place(scene, root, &teeth, toon(0xffffff));
+                place_plain(scene, root, &teeth, toon(0xffffff));
             }
         }
     }
@@ -458,13 +492,13 @@ pub fn character(
             &[0.01, 0.014, 0.016, 0.017, 0.017, 0.017, 0.016, 0.014, 0.01],
             6,
         );
-        place(scene, root, &mouth, toon(0x6a1a2a));
+        place_plain(scene, root, &mouth, toon(0x6a1a2a));
         if has(ex::TEETH) {
             let mut teeth = Builder::new();
             for s in [-1.0f32, 1.0] {
                 teeth.cuboid(on(s * 0.06, -0.38, 0.0), v(0.006, 0.022, 0.018), 0.0);
             }
-            place(scene, root, &teeth, toon(0xffffff));
+            place_plain(scene, root, &teeth, toon(0xffffff));
         }
     }
 
@@ -1380,7 +1414,7 @@ pub fn build(scene: &mut Scene, kart: usize, driver: usize, detail: u32) -> Kart
             for s in [-1.0f32, 1.0] {
                 sticker.sphere(v(0.3, 0.3, s * 0.355), 0.075, v(1.3, 0.8, 0.2), 12);
             }
-            place(scene, body, &sticker, toon(0x2f7aff));
+            place_plain(scene, body, &sticker, toon(0x2f7aff));
         }
         // Basket : semelle blanche, tige colorée, lacets.
         4 => {
@@ -1423,6 +1457,7 @@ pub fn build(scene: &mut Scene, kart: usize, driver: usize, detail: u32) -> Kart
             // une virgule sur chaque flanc.
             second.sphere(v(-0.7, 0.52, 0.0), 0.1, v(0.45, 1.25, 1.1), 12);
             white.sphere(v(0.74, 0.19, 0.0), 0.15, v(1.25, 0.55, 1.15), d / 2 + 4);
+            let mut swoosh = Builder::new();
             for s in [-1.0f32, 1.0] {
                 let stripe: Vec<Vector3> = (0..10)
                     .map(|k| {
@@ -1431,7 +1466,7 @@ pub fn build(scene: &mut Scene, kart: usize, driver: usize, detail: u32) -> Kart
                         v(-0.5 + f * 0.9, 0.3 - f * 0.1 + (f * PI).sin() * 0.05, z)
                     })
                     .collect();
-                second.pipe(
+                swoosh.pipe(
                     &stripe,
                     &[
                         0.012, 0.03, 0.04, 0.04, 0.036, 0.03, 0.024, 0.018, 0.012, 0.004,
@@ -1445,7 +1480,8 @@ pub fn build(scene: &mut Scene, kart: usize, driver: usize, detail: u32) -> Kart
                     v(0.08 + a.cos() * 0.84, 0.17, a.sin() * 0.37)
                 })
                 .collect();
-            second.pipe(&band, &[0.018; 41], 6);
+            swoosh.pipe(&band, &[0.018; 41], 6);
+            place_plain(scene, body, &swoosh, shiny(spec.second));
         }
         // Hot-dog : deux moitiés de pain, une saucisse, un zigzag de sauce.
         5 => {
@@ -1663,7 +1699,7 @@ pub fn build(scene: &mut Scene, kart: usize, driver: usize, detail: u32) -> Kart
                 );
             }
             for (b, color) in bulbs.iter().zip([0xffd23f, 0xff2e88]) {
-                place(
+                place_plain(
                     scene,
                     body,
                     b,
@@ -1785,7 +1821,7 @@ pub fn build(scene: &mut Scene, kart: usize, driver: usize, detail: u32) -> Kart
     let pilot = scene.add_to(body, Group::new());
     character(scene, pilot, driver % 50, POSE, d);
     if let Some(dome) = glass {
-        place(
+        place_plain(
             scene,
             body,
             &dome,

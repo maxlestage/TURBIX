@@ -18,15 +18,117 @@ use crate::{roster, toon};
 
 const SAMPLES: usize = 480;
 const LAPS: u32 = 3;
-/// La demi-largeur de la piste, en mètres.
-const ROAD: f32 = 3.4;
+use roster::ROAD;
+/// La demi-largeur du passage secret.
+const LANE: f32 = ROAD * 0.8;
 
-/// Le tracé du circuit `circuit` (un des 50), en mètres.
+fn v(x: f32, y: f32, z: f32) -> Vector3 {
+    Vector3::new(x, y, z)
+}
+
+/// Le tracé du circuit `circuit` (un des 50), en mètres, avec le dos d'âne du pont.
 fn track(circuit: usize) -> Vec<Vector3> {
     roster::layout(circuit, SAMPLES)
         .into_iter()
-        .map(|(x, z)| Vector3::new(x, 0.0, z))
+        .enumerate()
+        .map(|(i, (x, z))| v(x, roster::height(circuit, i as f32 / SAMPLES as f32), z))
         .collect()
+}
+
+/// Le passage secret, prêt pour la course : ses points, leurs distances cumulées, et
+/// les fractions de tour où il quitte et rejoint la piste.
+struct Shortcut {
+    path: Vec<Vector3>,
+    along: Vec<f32>,
+    from: f32,
+    to: f32,
+}
+
+impl Shortcut {
+    fn new(circuit: usize) -> Shortcut {
+        let sec = roster::secret(circuit);
+        let path: Vec<Vector3> = sec.path.iter().map(|&(x, z)| v(x, 0.0, z)).collect();
+        let mut along = vec![0.0];
+        for w in path.windows(2) {
+            along.push(along.last().copied().unwrap_or(0.0) + (w[1] - w[0]).length());
+        }
+        Shortcut {
+            path,
+            along,
+            from: sec.from,
+            to: sec.to,
+        }
+    }
+
+    fn length(&self) -> f32 {
+        self.along.last().copied().unwrap_or(1.0)
+    }
+
+    /// Le point et le cap à `d` mètres du début.
+    fn at(&self, d: f32) -> (Vector3, f32) {
+        let d = d.clamp(0.0, self.length());
+        let k = self
+            .along
+            .partition_point(|&a| a <= d)
+            .clamp(1, self.path.len() - 1);
+        let (a, b) = (self.path[k - 1], self.path[k]);
+        let t = (d - self.along[k - 1]) / (self.along[k] - self.along[k - 1]).max(1e-4);
+        let dir = b - a;
+        (a.lerp(b, t), dir.z.atan2(dir.x))
+    }
+}
+
+/// La couleur de l'eau (et sa lueur) de chaque monde.
+const WATER: [(u32, u32); 10] = [
+    (0x2fd0e0, 0x000000),
+    (0xff2e88, 0x5a0a30),
+    (0x3a8ad0, 0x000000),
+    (0xd6f0ff, 0x101820),
+    (0x2fb8ff, 0x000000),
+    (0x9b5cff, 0x2a0a50),
+    (0x2a2a30, 0x000000),
+    (0xffffff, 0x303038),
+    (0x6a3a1a, 0x000000),
+    (0xff5a1a, 0xc02a00),
+];
+
+/// Ajoute un objet et son contour de dessin animé.
+/// Renvoie l'objet et le groupe de son contour.
+fn inked(
+    scene: &mut Scene,
+    b: &Builder,
+    material: impl Into<Material>,
+    thick: f32,
+) -> (ObjectId, ObjectId) {
+    let id = scene.add(Mesh::new(b.build(), material));
+    scene[id].cast_shadow = true;
+    let group = scene.add(Group::new());
+    toon::ink(scene, group, b, thick);
+    (id, group)
+}
+
+/// La colline du passage secret : ses bosses, son tunnel, et les contours à cacher
+/// quand la caméra passe dedans.
+struct Hill {
+    bumps: Vec<(Vector3, f32)>,
+    tube: Vec<Vector3>,
+    radius: f32,
+    hulls: Vec<ObjectId>,
+}
+
+impl Hill {
+    fn contains(&self, p: Vector3) -> bool {
+        self.tube
+            .iter()
+            .any(|q| (*q - p).length() < self.radius + 1.0)
+            || self.bumps.iter().any(|&(c, r)| (c - p).length() < r + 0.5)
+    }
+}
+
+fn standard(color: u32, roughness: f32) -> MeshStandardMaterial {
+    MeshStandardMaterial::new()
+        .color(color)
+        .roughness(roughness)
 }
 
 /// Mélange deux couleurs (`f` de 0 à 1 vers `b`).
@@ -49,6 +151,8 @@ struct Racer {
     player: bool,
     /// Le cap affiché, lissé (radians).
     yaw: f32,
+    /// Les mètres parcourus dans le passage secret, s'il y est.
+    detour: Option<f32>,
 }
 
 struct Particle {
@@ -75,6 +179,12 @@ struct Race {
     lap: u32,
     position: usize,
     seed: u32,
+    shortcut: Shortcut,
+    hill: Hill,
+    /// La longueur réelle du tracé 3D, en mètres.
+    track_len: f32,
+    /// Vrai quand le joueur vient d'entrer dans le passage secret.
+    found: bool,
 }
 
 impl Race {
@@ -85,7 +195,7 @@ impl Race {
         let mut scene = Scene::new();
         sky_dome_tinted(
             &mut scene,
-            140.0,
+            300.0,
             Vector3::new(-0.6, 0.12, -1.0),
             mix(0xffffff, palette.sky, 0.55),
         );
@@ -95,7 +205,7 @@ impl Race {
 
         // L'herbe, la piste, les vibreurs, la ligne centrale.
         let grass = scene.add(Mesh::new(
-            BoxGeometry::new(160.0, 0.2, 120.0),
+            BoxGeometry::new(520.0, 0.2, 520.0),
             MeshStandardMaterial::new()
                 .color(if world == 2 { 0xa8c29a } else { palette.ground })
                 .roughness(1.0)
@@ -106,13 +216,13 @@ impl Race {
                     } else {
                         tex.grain.clone()
                     }
-                    .repeat(60.0, 45.0),
+                    .repeat(195.0, 195.0),
                 ),
         ));
         scene[grass].position.y = -0.1;
         scene[grass].receive_shadow = true;
         let mut road = Builder::new();
-        road.ribbon(&points, -ROAD, ROAD, 0.01, |_| true);
+        road.ribbon(&points, -ROAD, ROAD, 0.05, |_| true);
         let id = scene.add(Mesh::new(
             road.build(),
             MeshStandardMaterial::new()
@@ -126,7 +236,7 @@ impl Race {
         for (color, parity) in [(palette.curb, 0usize), (0xffffff, 1)] {
             let mut curb = Builder::new();
             for (a, b) in [(-ROAD - 0.7, -ROAD), (ROAD, ROAD + 0.7)] {
-                curb.ribbon(&points, a, b, 0.04, |i| (i / 4) % 2 == parity);
+                curb.ribbon(&points, a, b, 0.08, |i| (i / 4) % 2 == parity);
             }
             let id = scene.add(Mesh::new(
                 curb.build(),
@@ -135,7 +245,7 @@ impl Race {
             scene[id].receive_shadow = true;
         }
         let mut line = Builder::new();
-        line.ribbon(&points, -0.08, 0.08, 0.03, |i| (i / 3) % 2 == 0);
+        line.ribbon(&points, -0.08, 0.08, 0.075, |i| (i / 3) % 2 == 0);
         scene.add(Mesh::new(
             line.build(),
             MeshBasicMaterial::new().color(0xe8e4ff),
@@ -145,7 +255,7 @@ impl Race {
             let mut checker = Builder::new();
             for tile in 0..8 {
                 let from = -ROAD + tile as f32 * ROAD / 4.0;
-                checker.ribbon(&points, from, from + ROAD / 4.0, 0.035, |i| {
+                checker.ribbon(&points, from, from + ROAD / 4.0, 0.08, |i| {
                     i < 2 && (i + tile) % 2 == parity
                 });
             }
@@ -178,19 +288,9 @@ impl Race {
         scene[id].cast_shadow = true;
 
         // Le lac au milieu, les arbres et la tribune.
+        let shortcut = Shortcut::new(circuit);
         let lake = scene.add(Mesh::new(CylinderGeometry::new(8.0, 8.0, 0.05, 48), {
-            let (water, glow) = [
-                (0x2fd0e0, 0x000000),
-                (0xff2e88, 0x5a0a30),
-                (0x3a8ad0, 0x000000),
-                (0xd6f0ff, 0x101820),
-                (0x2fb8ff, 0x000000),
-                (0x9b5cff, 0x2a0a50),
-                (0x2a2a30, 0x000000),
-                (0xffffff, 0x303038),
-                (0x6a3a1a, 0x000000),
-                (0xff5a1a, 0xc02a00),
-            ][world];
+            let (water, glow) = WATER[world];
             MeshStandardMaterial::new()
                 .color(water)
                 .emissive(glow)
@@ -201,6 +301,7 @@ impl Race {
         // Pas de lac si la piste passe trop près du centre.
         let lake_free = points
             .iter()
+            .chain(&shortcut.path)
             .all(|p| (p.x / (8.0 + ROAD + 1.5)).powi(2) + (p.z / (3.4 + ROAD + 1.5)).powi(2) > 1.0);
         scene[lake].visible = lake_free;
         scene[lake].position.y = 0.02;
@@ -211,16 +312,29 @@ impl Race {
             rng ^= rng << 5;
             (rng % 10_000) as f32 / 10_000.0
         };
+        let bridge = bridge(&mut scene, circuit, &points, &shortcut, palette);
+        let mound = secret_passage(&mut scene, world, &points, &shortcut, palette);
+        landmarks(&mut scene, world, palette);
         let mut spots = Vec::new();
-        while spots.len() < 90 {
-            let x = random() * 160.0 - 80.0;
-            let z = random() * 120.0 - 60.0;
+        let mut tries = 0;
+        while spots.len() < 110 && tries < 4000 {
+            tries += 1;
+            let x = random() * 200.0 - 100.0;
+            let z = random() * 160.0 - 80.0;
             let p = Vector3::new(x, 0.0, z);
+            let flat = |q: &Vector3| v(q.x, 0.0, q.z);
             let near = points
                 .iter()
                 .step_by(4)
-                .any(|q| (*q - p).length() < ROAD + 4.5);
-            let in_lake = (x / 8.0).powi(2) + (z / 3.4).powi(2) < 1.3;
+                .any(|q| (flat(q) - p).length() < ROAD + 4.5)
+                || shortcut
+                    .path
+                    .iter()
+                    .step_by(2)
+                    .any(|q| (*q - p).length() < LANE + 4.0)
+                || mound.bumps.iter().any(|&(c, r)| (c - p).length() < r + 2.0)
+                || bridge.river.iter().any(|q| (*q - p).length() < 5.0);
+            let in_lake = lake_free && (x / 8.0).powi(2) + (z / 3.4).powi(2) < 1.3;
             if near || in_lake {
                 continue;
             }
@@ -240,6 +354,14 @@ impl Race {
             let side = Vector3::new(-d.z, 0.0, d.x);
             // L'extérieur du virage est du côté opposé à la courbure.
             let out = if bend > 0.0 { side * -1.0 } else { side };
+            let spot = b + out * (ROAD + 2.2);
+            let blocks = shortcut
+                .path
+                .iter()
+                .any(|q| (v(spot.x, 0.0, spot.z) - *q).length() < LANE + 2.5);
+            if bridge.span.contains(&i) || b.y > 0.05 || blocks {
+                continue;
+            }
             if bend.abs() > 0.012 {
                 wall.push(b + out * (ROAD + 2.2));
             } else if i % 24 == 0 {
@@ -249,38 +371,76 @@ impl Race {
         }
         tire_wall(&mut scene, &wall);
         banners(&mut scene, &boards);
-        // La tribune, le long de la ligne droite de départ, et son public coloré.
-        let stand_at = points[0] + side * (ROAD + 14.0);
-        let mut stand = Builder::new();
-        let mut crowd = Builder::new();
-        for step in 0..4 {
-            let c = stand_at
-                + side * (step as f32 * 1.2)
-                + Vector3::new(0.0, 0.4 + step as f32 * 0.8, 0.0);
-            let along = (points[6] - points[0]).normalize();
-            for k in -6..=6 {
-                let at = c + along * (k as f32 * 1.4);
-                stand.cuboid(at, Vector3::new(0.7, 0.4 + step as f32 * 0.4, 0.6), 0.0);
-                crowd.sphere(
-                    at + Vector3::new(0.0, 0.85 + step as f32 * 0.4, 0.0),
-                    0.32,
-                    Vector3::new(1.0, 1.0, 1.0),
-                    6,
+        // La tribune, le long de la ligne droite de départ, du côté où elle a la place,
+        // et son public coloré.
+        let along = (points[8] - points[0]).normalize();
+        let along = v(along.x, 0.0, along.z).normalize();
+        let flat = |q: Vector3| v(q.x, 0.0, q.z);
+        let fits = |dir: Vector3| {
+            (0..=6).all(|step| {
+                (-4..=4).all(|k| {
+                    let q = flat(points[0])
+                        + dir * (ROAD + 9.0 + step as f32)
+                        + along * (k as f32 * 2.5);
+                    points
+                        .iter()
+                        .step_by(2)
+                        .all(|p| (flat(*p) - q).length() > ROAD + 2.0)
+                        && shortcut.path.iter().all(|p| (*p - q).length() > LANE + 2.0)
+                        && mound.bumps.iter().all(|&(c, r)| (c - q).length() > r + 1.0)
+                })
+            })
+        };
+        if let Some(dir) = [side * -1.0, side].into_iter().find(|&d| fits(d)) {
+            let base = flat(points[0]) + dir * (ROAD + 10.0);
+            let mut stand = Builder::new();
+            let mut crowd = [
+                Builder::new(),
+                Builder::new(),
+                Builder::new(),
+                Builder::new(),
+            ];
+            for step in 0..4 {
+                let h = 0.45 + step as f32 * 0.55;
+                let c = base + dir * (step as f32 * 1.3) + v(0.0, h, 0.0);
+                stand.sweep_flat(
+                    &[c - along * 10.0, c + along * 10.0],
+                    &[(h, 0.66), (h, 0.66)],
+                    10.0,
+                    8,
                 );
+                for k in -9..=9 {
+                    let at = c + along * (k as f32 * 1.0 + (step % 2) as f32 * 0.5);
+                    crowd[(k + step * 3i32).rem_euclid(4) as usize].sphere(
+                        at + v(0.0, h + 0.35, 0.0),
+                        0.3,
+                        v(1.0, 1.1, 1.0),
+                        8,
+                    );
+                }
+            }
+            // Le toit rayé, sur ses poteaux.
+            let top = base + dir * 2.0 + v(0.0, 5.2, 0.0);
+            for k in [-10.0f32, 0.0, 10.0] {
+                let foot = base + dir * 4.6 + along * k;
+                stand.tube(foot, foot + v(0.0, 5.6, 0.0), 0.16, 8);
+            }
+            inked(&mut scene, &stand, standard(0xe8e4f4, 0.7), 0.05);
+            let mut roof = Builder::new();
+            roof.sweep_flat(
+                &[top - along * 10.5, top + along * 10.5],
+                &[(0.12, 3.2), (0.12, 3.2)],
+                6.0,
+                8,
+            );
+            inked(&mut scene, &roof, standard(palette.curb, 0.5), 0.05);
+            for (b, color) in crowd.iter().zip([0xffd23f, 0xff2e88, 0x2fe6ff, 0x9b5cff]) {
+                scene.add(Mesh::new(
+                    b.build(),
+                    standard(color, 0.6).emissive(mix(color, 0, 0.85)),
+                ));
             }
         }
-        let id = scene.add(Mesh::new(
-            stand.build(),
-            MeshStandardMaterial::new().color(0x9a9aa8).roughness(0.8),
-        ));
-        scene[id].cast_shadow = true;
-        scene.add(Mesh::new(
-            crowd.build(),
-            MeshStandardMaterial::new()
-                .color(0xffd23f)
-                .roughness(0.6)
-                .emissive(0x2a2000),
-        ));
 
         // Les plaques turbo.
         let at = |s: f32| {
@@ -357,6 +517,7 @@ impl Race {
                 phase: i as f32 * 1.7,
                 player,
                 yaw: 0.0,
+                detour: None,
             }
         })
         .collect();
@@ -383,6 +544,9 @@ impl Race {
             })
             .collect();
 
+        let track_len = (0..SAMPLES)
+            .map(|i| (points[(i + 1) % SAMPLES] - points[i]).length())
+            .sum();
         Race {
             circuit,
             scene,
@@ -392,13 +556,17 @@ impl Race {
             next: 0,
             boxes,
             pads,
-            camera: PerspectiveCamera::new(52.0, 0.0, 0.05, 300.0),
+            camera: PerspectiveCamera::new(52.0, 0.0, 0.25, 700.0),
             cam_pos: Vector3::new(0.0, 30.0, 40.0),
             boost: 0.0,
             time: 0.0,
             lap: 1,
             position: 1,
             seed: 7,
+            shortcut,
+            hill: mound,
+            track_len,
+            found: false,
         }
     }
 
@@ -418,6 +586,43 @@ impl Race {
         let (a, b) = (self.points[i], self.points[j]);
         let d = b - a;
         (a.lerp(b, t), d.z.atan2(d.x))
+    }
+
+    /// La position (avec le décalage de file) et le cap du kart `k`, sur la piste ou dans
+    /// le passage secret.
+    fn place(&self, k: usize) -> (Vector3, f32) {
+        let r = &self.racers[k];
+        let (p, a, lane) = match r.detour {
+            Some(d) => {
+                let (p, a) = self.shortcut.at(d);
+                (p, a, r.lane * 0.45)
+            }
+            None => {
+                let (p, a) = self.at(r.s);
+                (p, a, r.lane)
+            }
+        };
+        (p + Vector3::new(-a.sin(), 0.0, a.cos()) * lane, a)
+    }
+
+    /// Le virage que prend le kart `k`.
+    fn bend(&self, k: usize) -> f32 {
+        let r = &self.racers[k];
+        match r.detour {
+            Some(d) => {
+                let (_, a) = self.shortcut.at(d - 2.0);
+                let (_, b) = self.shortcut.at(d + 2.0);
+                let mut d = b - a;
+                while d > PI {
+                    d -= TAU;
+                }
+                while d < -PI {
+                    d += TAU;
+                }
+                d * 0.5
+            }
+            None => self.turn(r.s),
+        }
     }
 
     /// Le virage autour de `s` : l'écart de cap sur un court tronçon.
@@ -449,24 +654,61 @@ impl Race {
         self.boost = (self.boost - dt).max(0.0);
         let t = self.time;
         for k in 0..self.racers.len() {
-            let (s, base, player, phase, lane) = {
+            let (_, base, player, phase, lane) = {
                 let r = &self.racers[k];
                 (r.s, r.speed, r.player, r.phase, r.lane)
             };
-            let turn = self.turn(s).abs();
+            let turn = self.bend(k).abs();
             let wobble = 1.0 + 0.06 * (t * 0.9 + phase).sin();
             let mut speed = base * wobble * (1.0 - turn * 0.9);
             if player && self.boost > 0.0 {
                 speed *= 1.55;
             }
-            self.racers[k].s += speed * dt;
+            let length = self.track_len;
+            let sc = &self.shortcut;
+            let (from, to, sc_len) = (sc.from, sc.to, sc.length());
+            match self.racers[k].detour {
+                Some(d) => {
+                    // Dans le passage secret : on avance en mètres, et la position en tours
+                    // glisse du point de départ au point d'arrivée.
+                    let d = d + speed * length * dt;
+                    let lap = self.racers[k].s.floor();
+                    if d >= sc_len {
+                        self.racers[k].detour = None;
+                        self.racers[k].s = lap + to;
+                    } else {
+                        self.racers[k].detour = Some(d);
+                        self.racers[k].s = lap + from + (to - from) * d / sc_len;
+                    }
+                }
+                None => {
+                    let before = self.racers[k].s;
+                    let after = before + speed * dt;
+                    let lap = before.floor();
+                    // Le joueur connaît le passage dès le deuxième tour ; les rivaux le
+                    // prennent une fois sur deux.
+                    let takes = if player {
+                        lap >= 1.0
+                    } else {
+                        roster::hash(k * 7 + self.circuit, lap as u32 + 1) < 0.5
+                    };
+                    if before >= 0.0 && before - lap < from && after - lap >= from && takes {
+                        self.racers[k].s = lap + from;
+                        self.racers[k].detour = Some(0.0);
+                        if player {
+                            self.found = true;
+                        }
+                    } else {
+                        self.racers[k].s = after;
+                    }
+                }
+            }
             let s = self.racers[k].s;
-            let (p, a) = self.at(s);
+            let (pos, a) = self.place(k);
             let side = Vector3::new(-a.sin(), 0.0, a.cos());
-            let pos = p + side * lane;
             let heading = Vector3::new(a.cos(), 0.0, a.sin());
             // Le cap visible dérape un peu dans les virages.
-            let drift = self.turn(s) * 2.4;
+            let drift = self.bend(k) * 2.4;
             let target = -a - drift;
             let mut dy = target - self.racers[k].yaw;
             while dy > PI {
@@ -479,7 +721,7 @@ impl Race {
             let racer = &self.racers[k];
             let (root, body, driver) = (racer.kart.root, racer.kart.body, racer.kart.driver);
             let yaw = racer.yaw;
-            self.scene[root].position = pos;
+            self.scene[root].position = pos + Vector3::new(0.0, 0.04, 0.0);
             self.scene[root].rotation.y = yaw;
             self.scene[body].position.y = (t * 24.0 + phase).sin() * 0.012;
             self.scene[body].rotation.x = drift * 0.15;
@@ -511,7 +753,12 @@ impl Race {
             // Une boîte mystère ramassée éclate puis revient.
             for b in 0..self.boxes.len() {
                 let (id, bs, gone) = self.boxes[b];
-                if gone <= 0.0 && (s.rem_euclid(1.0) - bs).abs() < 0.003 && lane.abs() < 1.2 {
+                let on_track = self.racers[k].detour.is_none();
+                if on_track
+                    && gone <= 0.0
+                    && (s.rem_euclid(1.0) - bs).abs() < 0.003
+                    && lane.abs() < 1.2
+                {
                     self.boxes[b].2 = 2.5;
                     self.scene[id].visible = false;
                     let center = self.scene[id].position;
@@ -558,6 +805,7 @@ impl Race {
         if leader >= LAPS as f32 {
             for (i, r) in self.racers.iter_mut().enumerate() {
                 r.s = -(i as f32) * 0.012;
+                r.detour = None;
             }
         }
         let player = self.racers.iter().find(|r| r.player).map_or(0.0, |r| r.s);
@@ -569,14 +817,24 @@ impl Race {
             .count();
 
         // La caméra suit le joueur, derrière et au-dessus.
-        if let Some(r) = self.racers.iter().find(|r| r.player) {
-            let (p, a) = self.at(r.s);
-            let side = Vector3::new(-a.sin(), 0.0, a.cos());
-            let at = p + side * r.lane;
+        if let Some(k) = self.racers.iter().position(|r| r.player) {
+            let (at, a) = self.place(k);
             let heading = Vector3::new(a.cos(), 0.0, a.sin());
-            let wanted = at - heading * 4.6 + Vector3::new(0.0, 1.7, 0.0);
-            self.cam_pos = self.cam_pos.lerp(wanted, (dt * 7.0).min(1.0));
+            // Dans le tunnel, la caméra se rapproche et colle au kart.
+            let inside = self.racers[k].detour.is_some();
+            let (back, high, rate) = if inside {
+                (3.4, 1.3, 16.0)
+            } else {
+                (4.6, 1.7, 7.0)
+            };
+            let wanted = at - heading * back + Vector3::new(0.0, high, 0.0);
+            self.cam_pos = self.cam_pos.lerp(wanted, (dt * rate).min(1.0));
             self.camera.position = self.cam_pos;
+            // Dans le tunnel, les contours de la colline cacheraient tout.
+            let inside = self.hill.contains(self.cam_pos);
+            for &h in &self.hill.hulls {
+                self.scene[h].visible = !inside;
+            }
             self.camera
                 .look_at(at + heading * 3.0 + Vector3::new(0.0, 0.8, 0.0));
             self.camera.fov = 58.0
@@ -586,6 +844,574 @@ impl Race {
                     0.0
                 };
         }
+    }
+}
+
+/// Le pont : les points de la piste qu'il porte et le lit de la rivière qu'il enjambe.
+struct Bridge {
+    span: Vec<usize>,
+    river: Vec<Vector3>,
+}
+
+/// Le pont en dos d'âne, ses piliers, ses parapets et la rivière qui passe dessous.
+fn bridge(
+    scene: &mut Scene,
+    circuit: usize,
+    points: &[Vector3],
+    shortcut: &Shortcut,
+    palette: roster::Palette,
+) -> Bridge {
+    let world = roster::CIRCUITS[circuit].world;
+    let (center, half) = roster::bridge(circuit);
+    let n = points.len();
+    let first = ((center - half) * n as f32).floor() as usize;
+    let last = ((center + half) * n as f32).ceil() as usize;
+    let span: Vec<usize> = (first..=last.min(n - 1)).collect();
+    let deck: Vec<Vector3> = span.iter().map(|&i| points[i]).collect();
+    let side = |k: usize| {
+        let d = deck[(k + 1).min(deck.len() - 1)] - deck[k.saturating_sub(1)];
+        let d = v(d.x, 0.0, d.z).normalize();
+        v(-d.z, 0.0, d.x)
+    };
+    // Le tablier, épais et arrondi, sous la route.
+    let mut body = Builder::new();
+    let under: Vec<Vector3> = deck.iter().map(|&p| p - v(0.0, 0.32, 0.0)).collect();
+    body.sweep_flat(&under, &vec![(0.3, ROAD + 0.9); under.len()], 6.0, 12);
+    // Les piliers, là où le pont est haut.
+    for k in (2..deck.len() - 2).step_by(5) {
+        if deck[k].y > 1.0 {
+            for e in [-1.0f32, 1.0] {
+                let foot = deck[k] + side(k) * (e * (ROAD + 0.2));
+                body.tube(v(foot.x, -0.3, foot.z), foot - v(0.0, 0.3, 0.0), 0.42, 12);
+            }
+        }
+    }
+    inked(
+        scene,
+        &body,
+        standard(mix(0xd8c8b0, palette.prop2, 0.15), 0.85),
+        0.06,
+    );
+    // Les parapets, à la couleur des vibreurs, avec des pommeaux dorés.
+    let mut rails = Builder::new();
+    let mut knobs = Builder::new();
+    for e in [-1.0f32, 1.0] {
+        let edge: Vec<Vector3> = (0..deck.len())
+            .map(|k| deck[k] + side(k) * (e * (ROAD + 0.55)) + v(0.0, 0.42, 0.0))
+            .collect();
+        rails.sweep_flat(&edge, &vec![(0.42, 0.16); edge.len()], 4.0, 10);
+        for p in [edge[0], edge[edge.len() - 1]] {
+            knobs.tube(p, p + v(0.0, 0.7, 0.0), 0.22, 10);
+            knobs.sphere(p + v(0.0, 0.95, 0.0), 0.3, v(1.0, 1.0, 1.0), 12);
+        }
+    }
+    inked(scene, &rails, standard(palette.curb, 0.6), 0.05);
+    inked(
+        scene,
+        &knobs,
+        standard(0xffc83a, 0.35).metalness(0.3).emissive(0x3a2a00),
+        0.05,
+    );
+    // La rivière, en travers, tant qu'elle ne touche pas une autre partie de la piste.
+    let mid = deck.len() / 2;
+    let (c, across) = (v(deck[mid].x, 0.0, deck[mid].z), side(mid));
+    let free = |q: Vector3| {
+        points
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| !span.contains(i))
+            .all(|(_, p)| (v(p.x, 0.0, p.z) - q).length() > ROAD + 4.0)
+            && shortcut
+                .path
+                .iter()
+                .all(|p| (*p - q).length() > LANE + 14.0)
+            && (q.x / 13.0).powi(2) + (q.z / 8.0).powi(2) > 1.0
+    };
+    let mut river = vec![c];
+    for dir in [-1.0f32, 1.0] {
+        for k in 1..=24 {
+            let q = c + across * (dir * k as f32 * 1.0);
+            if !free(q) {
+                break;
+            }
+            if dir < 0.0 {
+                river.insert(0, q);
+            } else {
+                river.push(q);
+            }
+        }
+    }
+    if river.len() > 3 {
+        let (water, glow) = WATER[world];
+        let mut bed = Builder::new();
+        bed.strip(&river, -2.8, 2.8, 0.04);
+        let id = scene.add(Mesh::new(
+            bed.build(),
+            MeshStandardMaterial::new()
+                .color(water)
+                .emissive(glow)
+                .roughness(0.12)
+                .metalness(0.2),
+        ));
+        scene[id].receive_shadow = true;
+        let mut banks = Builder::new();
+        banks.strip(&river, -3.8, -2.8, 0.025);
+        banks.strip(&river, 2.8, 3.8, 0.025);
+        scene.add(Mesh::new(
+            banks.build(),
+            standard(mix(palette.ground, 0xfff0c8, 0.5), 1.0),
+        ));
+        // Des galets ronds sur les berges.
+        let mut stones = Builder::new();
+        for (k, q) in river.iter().enumerate().step_by(3) {
+            let e = if k % 2 == 0 { 1.0 } else { -1.0 };
+            let along = (river[river.len() - 1] - river[0]).normalize();
+            let off = v(-along.z, 0.0, along.x) * (e * 3.4);
+            stones.sphere(*q + off, 0.35 + (k % 3) as f32 * 0.12, v(1.3, 0.6, 1.0), 8);
+        }
+        inked(scene, &stones, standard(0xb8b4c8, 0.9), 0.04);
+    }
+    Bridge { span, river }
+}
+
+/// Le passage secret : un chemin doré qui file sous une colline par un tunnel éclairé,
+/// derrière un portail caché dans les buissons. Renvoie les bosses de la colline
+/// (centre, rayon), pour que le décor les évite.
+fn secret_passage(
+    scene: &mut Scene,
+    world: usize,
+    points: &[Vector3],
+    sc: &Shortcut,
+    palette: roster::Palette,
+) -> Hill {
+    let path = &sc.path;
+    let mut hulls = Vec::new();
+    let m = path.len();
+    let side = |k: usize| {
+        let d = path[(k + 1).min(m - 1)] - path[k.saturating_sub(1)];
+        let d = v(d.x, 0.0, d.z).normalize();
+        v(-d.z, 0.0, d.x)
+    };
+    let clearance = |q: Vector3| {
+        points
+            .iter()
+            .map(|p| (v(p.x, 0.0, p.z) - v(q.x, 0.0, q.z)).length())
+            .fold(f32::MAX, f32::min)
+    };
+    let tex = textures();
+    // Le chemin, couleur sable doré, et ses bordures violettes et or.
+    let mut road = Builder::new();
+    // Sous la piste aux deux bouts, pour que l'embranchement reste net.
+    road.strip(path, -LANE, LANE, 0.025);
+    let id = scene.add(Mesh::new(
+        road.build(),
+        MeshStandardMaterial::new()
+            .color(mix(0xd2703c, palette.road, 0.2))
+            .roughness(0.95)
+            .map(tex.grain.clone().repeat(0.3, 0.3)),
+    ));
+    scene[id].receive_shadow = true;
+    let mut gold = Builder::new();
+    let mut violet = Builder::new();
+    for k in 1..m - 2 {
+        if clearance(path[k]) < ROAD + LANE + 0.8 || clearance(path[k + 1]) < ROAD + LANE + 0.8 {
+            continue;
+        }
+        let seg = &path[k..=k + 1];
+        let b = if (k / 2) % 2 == 0 {
+            &mut gold
+        } else {
+            &mut violet
+        };
+        b.strip(seg, -LANE - 0.6, -LANE, 0.06);
+        b.strip(seg, LANE, LANE + 0.6, 0.06);
+    }
+    scene.add(Mesh::new(
+        gold.build(),
+        standard(0xffc83a, 0.5).emissive(0x302000),
+    ));
+    scene.add(Mesh::new(violet.build(), standard(0x8a4dff, 0.5)));
+    // Des flèches lumineuses sur le chemin.
+    let mut arrows = Builder::new();
+    for k in (8..m - 8).step_by(6) {
+        if clearance(path[k]) < ROAD + 2.0 {
+            continue;
+        }
+        let (p, d) = (path[k], (path[k + 1] - path[k - 1]).normalize());
+        let s = side(k);
+        for e in [-1.0f32, 1.0] {
+            let tip = p + d * 0.7 + v(0.0, 0.07, 0.0);
+            let wing = p - d * 0.3 + s * (e * 1.0) + v(0.0, 0.07, 0.0);
+            arrows.strip(&[wing, tip], -0.16, 0.16, 0.0);
+        }
+    }
+    scene.add(Mesh::new(
+        arrows.build(),
+        MeshBasicMaterial::new().color(0xfff1a8),
+    ));
+
+    // Le tunnel : autour du milieu du chemin, tant qu'il reste loin de la piste.
+    let r = LANE + 0.7;
+    let roomy = |k: usize| clearance(path[k]) > ROAD + r + 1.4;
+    let t0 = (m / 5..m / 2).find(|&k| roomy(k)).unwrap_or(m / 2 - 4);
+    let t1 = (m / 2..m * 4 / 5)
+        .rev()
+        .find(|&k| roomy(k))
+        .unwrap_or(m / 2 + 4);
+    let tube = &path[t0..=t1];
+    let mut inner = Builder::new();
+    inner.vault(tube, r, 18, true);
+    scene.add(Mesh::new(
+        inner.build(),
+        MeshStandardMaterial::new()
+            .color(mix(0x8a7a9a, palette.prop2, 0.2))
+            .emissive(0x4a3a5a)
+            .roughness(0.9)
+            .map(tex.grain.clone().repeat(1.0, 4.0)),
+    ));
+    let mut outer = Builder::new();
+    outer.vault(tube, r + 0.4, 18, false);
+    hulls.push(inked(scene, &outer, standard(0x9a8ea8, 0.9), 0.06).1);
+    // Les lampes au plafond.
+    let mut lamps = Builder::new();
+    for k in (t0 + 2..t1).step_by(4) {
+        lamps.sphere(path[k] + v(0.0, r - 0.25, 0.0), 0.28, v(1.0, 0.6, 1.0), 10);
+    }
+    scene.add(Mesh::new(
+        lamps.build(),
+        MeshBasicMaterial::new().color(0xfff1a8),
+    ));
+    // Des néons le long des murs.
+    for (e, color) in [(-1.0f32, 0x2fe6ff), (1.0, 0xff2e88)] {
+        let mut neon = Builder::new();
+        let line: Vec<Vector3> = (t0..=t1)
+            .map(|k| path[k] + side(k) * (e * (r - 0.35)) + v(0.0, 0.9, 0.0))
+            .collect();
+        neon.pipe(&line, &vec![0.09; line.len()], 6);
+        scene.add(Mesh::new(
+            neon.build(),
+            MeshBasicMaterial::new().color(color),
+        ));
+    }
+    // Les portails en pierre, aux deux bouts.
+    let mut portals = Builder::new();
+    for k in [t0, t1] {
+        let s = side(k);
+        let arc: Vec<Vector3> = (0..=24)
+            .map(|q| {
+                let a = q as f32 / 24.0 * PI;
+                path[k] + s * ((r + 0.25) * a.cos()) + v(0.0, (r + 0.25) * a.sin(), 0.0)
+            })
+            .collect();
+        portals.pipe(&arc, &[0.55; 25], 10);
+        // La clé de voûte, dorée.
+        portals.sphere(path[k] + v(0.0, r + 0.8, 0.0), 0.5, v(1.0, 1.0, 1.0), 12);
+    }
+    hulls.push(inked(scene, &portals, standard(0xc8bcd8, 0.8), 0.06).1);
+
+    // La colline par-dessus, faite de bosses rondes qui ne débordent pas sur la piste.
+    let mut hill = Builder::new();
+    let mut bumps = Vec::new();
+    let (a0, a1) = (sc.along[t0], sc.along[t1]);
+    for k in (t0..=t1).step_by(2) {
+        let c = path[k];
+        let room = clearance(c) - ROAD - 1.2;
+        if room < r + 0.8 {
+            continue;
+        }
+        let rad = room.min(9.0);
+        let (from_start, to_end) = (sc.along[k] - a0, a1 - sc.along[k]);
+        if from_start < rad * 0.95 || to_end < rad * 0.95 {
+            continue;
+        }
+        let wobble = 1.0 + 0.12 * ((k as f32) * 1.7).sin();
+        hill.sphere(c, rad, v(1.0, 0.95 * wobble, 1.0), 20);
+        bumps.push((c, rad));
+    }
+    if bumps.is_empty() {
+        let c = path[m / 2];
+        let rad = (clearance(c) - ROAD - 1.2).clamp(r + 0.8, 9.0);
+        hill.sphere(c, rad, v(1.0, 0.95, 1.0), 20);
+        bumps.push((c, rad));
+    }
+    let ground = [
+        0x5ac85a, 0x3a3f7a, 0x4aa050, 0xf4f8ff, 0xe8c070, 0x8ad0a0, 0x8a8a96, 0xffffff, 0xff9ad0,
+        0x4a2a2a,
+    ][world];
+    hulls.extend(<[ObjectId; 2]>::from(inked(
+        scene,
+        &hill,
+        MeshStandardMaterial::new()
+            .color(mix(ground, palette.ground, 0.35))
+            .roughness(1.0)
+            .map(tex.grain.clone().repeat(3.0, 3.0)),
+        0.12,
+    )));
+    // Un drapeau doré au sommet.
+    let top = bumps
+        .iter()
+        .map(|&(c, rad)| c + v(0.0, rad * 0.95, 0.0))
+        .fold(v(0.0, -1.0, 0.0), |a, b| if b.y > a.y { b } else { a });
+    let mut pole = Builder::new();
+    pole.tube(top - v(0.0, 0.5, 0.0), top + v(0.0, 3.2, 0.0), 0.08, 8);
+    inked(scene, &pole, standard(0xf4f0ff, 0.4), 0.04);
+    let mut flag = Builder::new();
+    flag.sweep_flat(
+        &[
+            top + v(0.0, 2.7, 0.0),
+            top + v(0.7, 2.6, 0.2),
+            top + v(1.4, 2.75, 0.0),
+        ],
+        &[(0.45, 0.04), (0.38, 0.04), (0.3, 0.04)],
+        4.0,
+        6,
+    );
+    inked(
+        scene,
+        &flag,
+        standard(0xffc83a, 0.4).emissive(0x403000),
+        0.04,
+    );
+
+    // Le portail d'entrée, à l'écart de la piste, à moitié caché dans les buissons.
+    let gate = (6..m / 4)
+        .find(|&k| {
+            let s = side(k);
+            [-1.0f32, 1.0]
+                .iter()
+                .all(|e| clearance(path[k] + s * (e * (LANE + 0.6))) > ROAD + 0.6)
+        })
+        .unwrap_or(m / 4 - 1);
+    let s = side(gate);
+    let mut frame = Builder::new();
+    let w = LANE + 0.6;
+    for e in [-1.0f32, 1.0] {
+        let foot = path[gate] + s * (e * w);
+        frame.tube(foot, foot + v(0.0, 3.6, 0.0), 0.2, 10);
+        frame.sphere(foot + v(0.0, 3.75, 0.0), 0.3, v(1.0, 1.0, 1.0), 10);
+    }
+    frame.tube(
+        path[gate] + s * (-w) + v(0.0, 3.3, 0.0),
+        path[gate] + s * w + v(0.0, 3.3, 0.0),
+        0.22,
+        10,
+    );
+    inked(
+        scene,
+        &frame,
+        standard(0x8a4dff, 0.4).emissive(0x1a0838),
+        0.05,
+    );
+    let mut sign = Builder::new();
+    sign.sphere(path[gate] + v(0.0, 3.3, 0.0), 0.75, v(1.0, 1.0, 0.35), 16);
+    inked(
+        scene,
+        &sign,
+        standard(0xffc83a, 0.35).emissive(0x4a3500),
+        0.05,
+    );
+    let mut bushes = Builder::new();
+    for k in [gate.saturating_sub(3), gate, gate + 3] {
+        let s = side(k);
+        for e in [-1.0f32, 1.0] {
+            let at = path[k] + s * (e * (LANE + 1.7));
+            if clearance(at) > ROAD + 1.6 {
+                bushes.sphere(at + v(0.0, 0.5, 0.0), 1.1, v(1.0, 0.85, 1.0), 12);
+            }
+        }
+    }
+    if !bushes.is_empty() {
+        inked(
+            scene,
+            &bushes,
+            standard(mix(0x3aa84a, palette.prop, 0.3), 0.9),
+            0.06,
+        );
+    }
+    Hill {
+        bumps,
+        tube: tube.to_vec(),
+        radius: r,
+        hulls,
+    }
+}
+
+/// Le monument géant du monde, à l'horizon, et une ceinture de collines.
+fn landmarks(scene: &mut Scene, world: usize, palette: roster::Palette) {
+    let up = |y: f32| v(0.0, y, 0.0);
+    let one = v(1.0, 1.0, 1.0);
+    // Les collines lointaines, tout autour.
+    let mut hills = Builder::new();
+    for k in 0..26 {
+        let a = k as f32 / 26.0 * TAU + 0.13;
+        let d = 175.0 + 25.0 * ((k * 7 % 5) as f32 / 4.0);
+        let rad = 26.0 + 14.0 * ((k * 3 % 4) as f32 / 3.0);
+        hills.sphere(
+            v(a.cos() * d, -rad * 0.35, a.sin() * d),
+            rad,
+            v(1.0, 0.7, 1.0),
+            16,
+        );
+    }
+    let far = mix(palette.ground, palette.horizon, 0.45);
+    let id = scene.add(Mesh::new(hills.build(), standard(far, 1.0)));
+    scene[id].cast_shadow = false;
+    // Le monument, derrière la ligne droite du fond.
+    let at = v(-20.0, 0.0, -120.0);
+    let mut a = Builder::new();
+    let mut b = Builder::new();
+    let mut c = Builder::new();
+    let (ca, cb, cc, glow): (u32, u32, u32, u32);
+    match world {
+        // Un phare rayé sur son rocher.
+        0 => {
+            a.sphere(at, 16.0, v(1.3, 0.5, 1.0), 16);
+            for k in 0..6 {
+                let y = 6.0 + k as f32 * 5.0;
+                let r = 4.2 - k as f32 * 0.35;
+                if k % 2 == 0 { &mut b } else { &mut c }.pipe(
+                    &[at + up(y), at + up(y + 5.0)],
+                    &[r, r - 0.35],
+                    20,
+                );
+            }
+            b.sphere(at + up(37.0), 3.2, one, 16);
+            (ca, cb, cc, glow) = (0x8a8a7a, 0xff3d5a, 0xffffff, 0x401010);
+        }
+        // Des gratte-ciel néon.
+        1 => {
+            for k in 0..7 {
+                let x = (k as f32 - 3.0) * 14.0;
+                let h = 30.0 + ((k * 5 % 7) as f32) * 9.0;
+                let p = at + v(x, 0.0, (k % 3) as f32 * 8.0);
+                a.pipe(&[p, p + up(h)], &[5.0, 4.2], 4);
+                b.pipe(&[p + up(h), p + up(h + 1.2)], &[4.6, 4.6], 4);
+                c.tube(p + up(h + 1.2), p + up(h + 9.0), 0.3, 6);
+            }
+            (ca, cb, cc, glow) = (0x5a64b0, 0x2fe6ff, 0xff2e88, 0x2fe6ff);
+        }
+        // Un arbre géant.
+        2 => {
+            a.pipe(
+                &[at, at + v(0.8, 22.0, 0.0), at + v(0.0, 44.0, 0.0)],
+                &[8.0, 5.0, 3.0],
+                16,
+            );
+            for k in 0..7 {
+                let ang = k as f32 / 7.0 * TAU;
+                b.sphere(
+                    at + v(
+                        ang.cos() * 14.0,
+                        46.0 + (k % 2) as f32 * 6.0,
+                        ang.sin() * 10.0,
+                    ),
+                    13.0,
+                    v(1.0, 0.8, 1.0),
+                    16,
+                );
+            }
+            b.sphere(at + up(58.0), 16.0, v(1.0, 0.8, 1.0), 16);
+            (ca, cb, cc, glow) = (0x7a4a2a, 0x3aa84a, 0xffd23f, 0x000000);
+        }
+        // Des montagnes de glace.
+        3 => {
+            for (k, (x, h)) in [(-40.0, 60.0), (0.0, 85.0), (38.0, 55.0)]
+                .iter()
+                .enumerate()
+            {
+                let p = at + v(*x, 0.0, (k as f32 - 1.0).abs() * 15.0);
+                a.pipe(&[p, p + up(*h)], &[34.0, 0.5], 9);
+                b.pipe(&[p + up(h * 0.62), p + up(*h + 0.6)], &[13.5, 0.6], 9);
+            }
+            (ca, cb, cc, glow) = (0x9ac8f0, 0xffffff, 0xffffff, 0x101828);
+        }
+        // Des pyramides.
+        4 => {
+            for (x, s) in [(-35.0f32, 30.0f32), (8.0, 42.0), (45.0, 24.0)] {
+                let p = at + v(x, 0.0, 0.0);
+                a.pipe(&[p, p + up(s * 1.1)], &[s, 0.3], 4);
+                b.pipe(&[p + up(s * 0.88), p + up(s * 1.12)], &[s * 0.21, 0.3], 4);
+            }
+            (ca, cb, cc, glow) = (0xe8b860, 0xffe08a, 0xffffff, 0x201000);
+        }
+        // Un château de conte.
+        5 => {
+            a.pipe(&[at, at + up(18.0)], &[22.0, 22.0], 8);
+            for (x, z, h) in [(-18.0, 0.0, 34.0), (18.0, 0.0, 34.0), (0.0, -6.0, 48.0)] {
+                let p = at + v(x, 0.0, z);
+                a.pipe(&[p, p + up(h)], &[6.0, 6.0], 16);
+                b.pipe(&[p + up(h), p + up(h + 16.0)], &[7.5, 0.3], 16);
+                c.sphere(p + up(h + 17.0), 1.2, one, 10);
+            }
+            (ca, cb, cc, glow) = (0xf4e8ff, 0x8a4dff, 0xffd23f, 0x2a1040);
+        }
+        // Des cheminées d'usine qui fument.
+        6 => {
+            for k in 0..4 {
+                let p = at + v((k as f32 - 1.5) * 16.0, 0.0, (k % 2) as f32 * 8.0);
+                let h = 40.0 + (k % 2) as f32 * 12.0;
+                a.pipe(&[p, p + up(h)], &[5.0, 3.6], 16);
+                b.pipe(&[p + up(h * 0.7), p + up(h * 0.78)], &[4.1, 4.0], 16);
+                for q in 0..4 {
+                    c.sphere(
+                        p + v(q as f32 * 3.0, h + 4.0 + q as f32 * 5.0, 0.0),
+                        3.5 + q as f32 * 1.4,
+                        one,
+                        12,
+                    );
+                }
+            }
+            (ca, cb, cc, glow) = (0xb05a3a, 0xffffff, 0xe8e4f0, 0x000000);
+        }
+        // Des îles flottantes.
+        7 => {
+            for (k, (x, y, r)) in [(-35.0, 34.0, 12.0), (5.0, 50.0, 16.0), (40.0, 28.0, 10.0)]
+                .iter()
+                .enumerate()
+            {
+                let p = at + v(*x, *y, k as f32 * 6.0);
+                a.pipe(&[p, p - up(r * 1.6)], &[*r, 0.5], 12);
+                b.sphere(p, *r, v(1.0, 0.25, 1.0), 16);
+                c.sphere(p + v(r * 0.3, r * 0.5, 0.0), r * 0.35, one, 12);
+            }
+            (ca, cb, cc, glow) = (0xa07850, 0x6ad06a, 0xffffff, 0x000000);
+        }
+        // Un cupcake géant et sa cerise.
+        8 => {
+            a.pipe(&[at, at + up(22.0)], &[20.0, 26.0], 24);
+            for k in 0..4 {
+                let r = 26.0 - k as f32 * 6.0;
+                b.sphere(at + up(24.0 + k as f32 * 8.0), r, v(1.0, 0.45, 1.0), 20);
+            }
+            c.sphere(at + up(60.0), 6.0, one, 16);
+            (ca, cb, cc, glow) = (0xff9ad0, 0xfff4fa, 0xff2e4a, 0x200810);
+        }
+        // Un volcan qui crache sa lave.
+        _ => {
+            a.pipe(&[at, at + up(70.0)], &[70.0, 14.0], 20);
+            b.pipe(&[at + up(69.0), at + up(71.0)], &[13.0, 13.0], 20);
+            for q in 0..5 {
+                c.sphere(
+                    at + v((q as f32 - 2.0) * 3.0, 76.0 + q as f32 * 6.0, 0.0),
+                    4.0 + q as f32,
+                    one,
+                    12,
+                );
+            }
+            (ca, cb, cc, glow) = (0x8a5a4a, 0xff7a2a, 0x8a8088, 0xff5a1a);
+        }
+    }
+    let ink = 0.5;
+    if !a.is_empty() {
+        inked(scene, &a, standard(ca, 0.9), ink);
+    }
+    if !b.is_empty() {
+        let emissive = if matches!(world, 1 | 9) { glow } else { 0 };
+        inked(scene, &b, standard(cb, 0.7).emissive(emissive), ink);
+    }
+    if !c.is_empty() {
+        let emissive = if matches!(world, 1 | 5 | 0) { glow } else { 0 };
+        inked(scene, &c, standard(cc, 0.6).emissive(emissive), ink);
     }
 }
 
@@ -675,6 +1501,16 @@ pub fn init() {
         let mut r = race.borrow_mut();
         if !still {
             r.step(dt);
+        }
+        // Le joueur vient de trouver le passage secret : la bannière s'affiche.
+        if r.found {
+            r.found = false;
+            if let Some(frame) = &frame {
+                let list = frame.class_list();
+                let _ = list.remove_1("is-secret");
+                let _ = frame.offset_width();
+                let _ = list.add_1("is-secret");
+            }
         }
         let Race { scene, camera, .. } = &mut *r;
         renderer.render(scene, camera);
