@@ -8,7 +8,9 @@ pub mod i18n;
 pub mod icons;
 pub mod islands;
 pub mod kart3d;
+pub mod roster;
 pub mod routes;
+pub mod toon;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod server;

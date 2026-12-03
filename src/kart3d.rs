@@ -860,7 +860,7 @@ const FRONT_R: f32 = 0.128;
 const FRONT_W: f32 = 0.12;
 const FRONT_Z: f32 = 0.53;
 
-fn standard(color: u32, roughness: f32, metalness: f32) -> MeshStandardMaterial {
+pub(crate) fn standard(color: u32, roughness: f32, metalness: f32) -> MeshStandardMaterial {
     MeshStandardMaterial::new()
         .color(color)
         .roughness(roughness)
@@ -1213,7 +1213,7 @@ fn bodywork(
 
 /// Les effets, à la sortie du silencieux (flammes), sous le châssis (étincelles) et aux
 /// pneus arrière (fumée).
-fn effects(scene: &mut Scene, body: ObjectId) -> [ObjectId; 3] {
+pub(crate) fn effects(scene: &mut Scene, body: ObjectId) -> [ObjectId; 3] {
     [0, 1, 2].map(|kind| {
         let group = scene.add_to(body, Group::new());
         match kind {
@@ -2049,6 +2049,11 @@ pub struct Prepared {
 
 thread_local! {
     static MODEL: RefCell<Option<std::rc::Rc<Prepared>>> = const { RefCell::new(None) };
+}
+
+/// Vrai quand un modèle importé remplace les karts construits en Rust.
+pub fn has_model() -> bool {
+    MODEL.with(|m| m.borrow().is_some())
 }
 
 /// À partir de maintenant, [`build`] construit les karts avec ce modèle.

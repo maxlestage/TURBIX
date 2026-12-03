@@ -58,7 +58,30 @@ async fn the_home_page_has_every_section() {
             assert!(html.contains(name), "{name}");
         }
         assert!(html.contains("race-canvas"));
-        assert!(html.contains("data-island=\"garage\"") || html.contains("garage__stage"));
+        for island in ["pilots", "karts", "circuits", "controls"] {
+            assert!(
+                html.contains(&format!("data-island=\"{island}\"")),
+                "{island}"
+            );
+        }
+        // Les 50 pilotes, les 50 karts et les 50 circuits sont tous dans la page.
+        for c in turbix::roster::CHARACTERS {
+            assert!(
+                html.contains(&format!("title=\"{}\"", c.name)),
+                "{}",
+                c.name
+            );
+        }
+        for k in turbix::roster::KARTS {
+            assert!(
+                html.contains(&format!("title=\"{}\"", k.name)),
+                "{}",
+                k.name
+            );
+        }
+        for c in turbix::roster::CIRCUITS {
+            assert!(html.contains(c.name), "{}", c.name);
+        }
         assert!(html.contains("Race. Drift. Dominate."));
         assert!(html.contains("ctl__pads"), "la manette à une main");
         assert!(html.contains(t.profile_title));
