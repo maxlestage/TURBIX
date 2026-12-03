@@ -64,29 +64,34 @@ fn patterns() -> std::rc::Rc<Patterns> {
         cell.borrow_mut()
             .get_or_insert_with(|| {
                 std::rc::Rc::new(Patterns {
-                    stripes: Texture::from_fn(64, 64, |x, y| {
-                        let wave = ((x as f32 / 64.0 * TAU * 3.0).sin() * 3.0) as i32;
-                        let band = ((y as i32 + wave).rem_euclid(16)) < 5;
-                        if band {
-                            [40, 40, 50, 255]
+                    // Bords adoucis : pas d'escaliers.
+                    stripes: Texture::from_fn(256, 256, |x, y| {
+                        let (x, y) = (x as f32 / 4.0, y as f32 / 4.0);
+                        let wave = (x / 64.0 * TAU * 3.0).sin() * 3.0;
+                        let t = (y + wave).rem_euclid(16.0);
+                        let inside = if t < 5.0 {
+                            (t.min(5.0 - t) * 2.5).clamp(0.0, 1.0)
                         } else {
-                            [255, 255, 255, 255]
-                        }
+                            0.0
+                        };
+                        let g = (255.0 - inside * 215.0) as u8;
+                        [g, g, g.saturating_add(10), 255]
                     }),
-                    spots: Texture::from_fn(64, 64, |x, y| {
+                    spots: Texture::from_fn(256, 256, |x, y| {
+                        let (x, y) = (x as f32 / 4.0, y as f32 / 4.0);
                         let cell = |cx: f32, cy: f32, r: f32| {
-                            let (dx, dy) = (x as f32 - cx, y as f32 - cy);
-                            dx * dx + dy * dy < r * r
+                            let (dx, dy) = (x - cx, y - cy);
+                            // La tache est un peu ondulée.
+                            let wob = 1.0 + 0.12 * (dy.atan2(dx) * 3.0 + cx).sin();
+                            ((r * wob - (dx * dx + dy * dy).sqrt()) * 2.0).clamp(0.0, 1.0)
                         };
                         let dark = cell(14.0, 16.0, 9.0)
-                            || cell(44.0, 40.0, 11.0)
-                            || cell(50.0, 8.0, 6.0)
-                            || cell(20.0, 52.0, 7.0);
-                        if dark {
-                            [60, 50, 50, 255]
-                        } else {
-                            [255, 255, 255, 255]
-                        }
+                            .max(cell(44.0, 40.0, 11.0))
+                            .max(cell(50.0, 8.0, 6.0))
+                            .max(cell(20.0, 52.0, 7.0));
+                        let g = (255.0 - dark * 195.0) as u8;
+                        let b = (255.0 - dark * 205.0) as u8;
+                        [g, b, b, 255]
                     }),
                 })
             })
@@ -109,7 +114,7 @@ pub struct Pose {
 pub const POSE: Pose = Pose {
     seat: Vector3::new(-0.3, 0.22, 0.0),
     wheel: Vector3::new(0.18, 0.56, 0.0),
-    pedals: Vector3::new(0.48, 0.22, 0.0),
+    pedals: Vector3::new(0.38, 0.27, 0.0),
 };
 
 /// Construit le pilote `index` sous `parent`, assis dans la pose donnée.
@@ -157,8 +162,8 @@ pub fn character(
             (0.16, 0.14),
             (0.09, 0.08),
         ],
-        2.2,
-        d,
+        2.0,
+        d + 6,
     );
     let body_material = if floating || has(ex::TENTACLES) {
         fur()
@@ -170,6 +175,24 @@ pub fn character(
     let mut belly = Builder::new();
     belly.sphere(s0 + v(0.09, 0.16, 0.0), 0.13, v(0.6, 1.0, 1.0), d);
     place(scene, root, &belly, toon(c.belly));
+    if !floating && !has(ex::TENTACLES) {
+        // Le col de la combinaison et un écusson rond sur la poitrine.
+        let mut collar = Builder::new();
+        let ring: Vec<Vector3> = (0..=20)
+            .map(|k| {
+                let a = k as f32 / 20.0 * TAU;
+                s0 + v(-0.07 + a.cos() * 0.1, 0.39, a.sin() * 0.11)
+            })
+            .collect();
+        collar.pipe(&ring, &[0.028; 21], 6);
+        place(scene, root, &collar, toon(shade(c.outfit, 0.75)));
+        let mut badge = Builder::new();
+        badge.sphere(s0 + v(0.1, 0.3, -0.08), 0.05, v(0.3, 1.0, 1.0), 12);
+        place(scene, root, &badge, toon(0xffffff));
+        let mut star = Builder::new();
+        star.sphere(s0 + v(0.115, 0.3, -0.08), 0.028, v(0.3, 1.0, 1.0), 10);
+        place(scene, root, &star, shiny(0xffc21f));
+    }
 
     // La tête.
     let head = s0 + v(-0.02, 0.62 + neck, 0.0);
@@ -192,30 +215,70 @@ pub fn character(
         place(scene, root, &n, fur());
     }
     let mut skull = Builder::new();
-    skull.sphere(head, r, v(hx, hy, hz), d);
+    skull.sphere(head, r, v(hx, hy, hz), d + 14);
     place(scene, root, &skull, fur());
     // Le visage clair (museau, joues).
     let mut face = Builder::new();
+    // Les volumes du visage (centre, demi-axes) : les traits se posent sur leur surface.
+    let mut shells: Vec<(Vector3, Vector3)> = vec![(head, v(r * hx, r * hy, r * hz))];
     if !matches!(c.species, roster::sp::ROBOT | roster::sp::GHOST) {
-        face.sphere(at(0.0, -0.2, 0.62), 0.17, v(0.7, 0.75, 1.15), d);
+        let fc = at(0.0, -0.2, 0.62);
+        face.sphere(fc, 0.17, v(0.7, 0.75, 1.15), d + 6);
+        shells.push((fc, v(0.17 * 0.7, 0.17 * 0.75, 0.17 * 1.15)));
     }
+    if spec.snout == Snout::Muzzle {
+        shells.push((at(0.0, -0.22, 0.86), v(0.12, 0.09, 0.12)));
+    }
+    if has(ex::VISOR) {
+        shells.push((at(0.0, 0.05, 0.98), v(0.16 * 0.25, 0.16 * 0.6, 0.16 * 1.4)));
+    }
+    // Le point de la surface du visage dans la direction (azimut, élévation), décollé de
+    // `lift` le long du rayon.
+    let on = |az: f32, el: f32, lift: f32| -> Vector3 {
+        let dir = v(
+            hx * el.cos() * az.cos(),
+            hy * el.sin(),
+            hz * el.cos() * az.sin(),
+        )
+        .normalize();
+        let mut best = 0.0f32;
+        for &(c0, radii) in &shells {
+            let o = head - c0;
+            let (o, dd) = (
+                v(o.x / radii.x, o.y / radii.y, o.z / radii.z),
+                v(dir.x / radii.x, dir.y / radii.y, dir.z / radii.z),
+            );
+            let (qa, qb, qc) = (dd.dot(dd), 2.0 * o.dot(dd), o.dot(o) - 1.0);
+            let disc = qb * qb - 4.0 * qa * qc;
+            if disc >= 0.0 {
+                best = best.max((-qb + disc.sqrt()) / (2.0 * qa));
+            }
+        }
+        head + dir * (best + lift)
+    };
     // Les joues roses.
     for s in [-1.0f32, 1.0] {
-        face.sphere(at(s * 0.62, -0.12, 0.96), 0.045, v(0.35, 0.6, 0.9), 8);
+        face.sphere(on(s * 0.62, -0.12, -0.01), 0.045, v(0.35, 0.6, 0.9), 8);
     }
     let face_id = place(scene, root, &face, toon(c.belly));
     let _ = face_id;
     let mut blush = Builder::new();
     for s in [-1.0f32, 1.0] {
-        blush.sphere(at(s * 0.6, -0.14, 1.0), 0.04, v(0.3, 0.55, 0.85), 8);
+        blush.sphere(on(s * 0.6, -0.12, -0.004), 0.042, v(0.3, 0.6, 0.9), 10);
     }
     place(scene, root, &blush, toon(0xff8fb0));
 
     // Les yeux : grands, blancs, pupilles et reflets ; sur des pédoncules pour l'escargot,
     // derrière un écran pour le robot.
     let mut whites = Builder::new();
+    let mut irises = Builder::new();
     let mut pupils = Builder::new();
     let mut shines = Builder::new();
+    let mut brows = Builder::new();
+    // La couleur des iris, propre à chaque pilote.
+    let iris = [
+        0x3a8ad0, 0x2fa86a, 0x8a5a32, 0x7b5cff, 0xd08a1a, 0x1aa8a8, 0xc0306a, 0x4a6a2a,
+    ][(index * 5 + 3) % 8];
     if has(ex::VISOR) {
         let mut screen = Builder::new();
         screen.sphere(at(0.0, 0.05, 0.98), 0.16, v(0.25, 0.6, 1.4), d);
@@ -230,7 +293,7 @@ pub fn character(
         );
         for s in [-1.0f32, 1.0] {
             let mut eye = Builder::new();
-            eye.sphere(at(s * 0.28, 0.08, 1.04), 0.04, v(0.4, 1.3, 1.0), 10);
+            eye.sphere(on(s * 0.25, 0.08, -0.004), 0.04, v(0.4, 1.3, 1.0), 10);
             place(scene, root, &eye, MeshBasicMaterial::new().color(0x2fe6ff));
         }
     } else {
@@ -243,24 +306,48 @@ pub fn character(
                 place(scene, root, &stalk, fur());
                 top + v(0.03, 0.0, 0.0)
             } else {
-                at(s * 0.34, 0.12, 0.9)
+                on(s * 0.3, 0.14, -0.022)
             };
             if has(ex::MASK) || has(ex::EYEPATCH) {
                 let mut patch = Builder::new();
                 patch.sphere(eye - v(0.02, 0.0, 0.0), 0.085, v(0.5, 0.85, 1.05), 10);
                 place(scene, root, &patch, toon(0x26262e));
             }
-            whites.sphere(eye, 0.075, v(0.55, 1.25, 0.9), d / 2 + 2);
+            // De grands yeux ovales, un iris coloré, une pupille et deux reflets.
+            whites.sphere(eye, 0.09, v(0.5, 1.3, 0.88), d / 2 + 4);
+            irises.sphere(
+                eye + v(0.03, -0.01, -s * 0.006),
+                0.056,
+                v(0.45, 1.2, 0.95),
+                14,
+            );
             pupils.sphere(
-                eye + v(0.035, -0.008, -s * 0.004),
-                0.04,
-                v(0.45, 1.15, 0.85),
+                eye + v(0.045, -0.012, -s * 0.008),
+                0.032,
+                v(0.4, 1.2, 0.95),
                 10,
             );
-            shines.sphere(eye + v(0.06, 0.03, -s * 0.012), 0.013, v(0.6, 1.0, 1.0), 6);
+            shines.sphere(
+                eye + v(0.062, 0.035, -s * 0.016),
+                0.017,
+                v(0.5, 1.0, 1.0),
+                8,
+            );
+            shines.sphere(eye + v(0.058, -0.04, s * 0.012), 0.008, v(0.5, 1.0, 1.0), 6);
+            // Des sourcils décidés, un peu froncés vers le nez.
+            if !has(ex::STALKS) && !matches!(c.hat, Hat::Goggles | Hat::Helmet) {
+                let b0 = on(s * 0.46, 0.47, 0.004);
+                let b1 = on(s * 0.32, 0.54, 0.008);
+                let b2 = on(s * 0.15, 0.47, 0.006);
+                brows.pipe(&[b0, b1, b2], &[0.014, 0.019, 0.012], 6);
+            }
         }
         place(scene, root, &whites, toon(0xffffff));
+        place(scene, root, &irises, shiny(iris));
         place(scene, root, &pupils, shiny(0x15151c));
+        if !brows.is_empty() {
+            place(scene, root, &brows, toon(shade(c.fur, 0.45).max(0x1a1418)));
+        }
         place(
             scene,
             root,
@@ -275,7 +362,7 @@ pub fn character(
         Snout::None => {}
         Snout::Nose => {
             let mut nose = Builder::new();
-            nose.sphere(at(0.0, -0.05, 1.0), 0.035, v(0.8, 0.75, 1.1), 10);
+            nose.sphere(on(0.0, -0.06, -0.01), 0.038, v(0.8, 0.75, 1.1), 12);
             place(scene, root, &nose, nose_dark);
         }
         Snout::Muzzle => {
@@ -283,7 +370,7 @@ pub fn character(
             m.sphere(at(0.0, -0.22, 0.86), 0.12, v(1.0, 0.75, 1.0), d / 2 + 2);
             place(scene, root, &m, toon(c.belly));
             let mut nose = Builder::new();
-            nose.sphere(at(0.0, -0.13, 1.18), 0.04, v(0.8, 0.75, 1.2), 10);
+            nose.sphere(on(0.0, -0.1, -0.012), 0.042, v(0.8, 0.75, 1.2), 12);
             place(scene, root, &nose, nose_dark);
         }
         Snout::Beak => {
@@ -362,16 +449,20 @@ pub fn character(
         let smile: Vec<Vector3> = (0..9)
             .map(|k| {
                 let f = k as f32 / 8.0 - 0.5;
-                at(f * 0.5, -0.32 - (1.0 - (f * 2.0).powi(2)) * 0.06, 1.0)
+                on(f * 0.56, -0.33 - (1.0 - (f * 2.0).powi(2)) * 0.07, 0.002)
             })
             .collect();
         let mut mouth = Builder::new();
-        mouth.pipe(&smile, &[0.012; 9], 6);
+        mouth.pipe(
+            &smile,
+            &[0.01, 0.014, 0.016, 0.017, 0.017, 0.017, 0.016, 0.014, 0.01],
+            6,
+        );
         place(scene, root, &mouth, toon(0x6a1a2a));
         if has(ex::TEETH) {
             let mut teeth = Builder::new();
             for s in [-1.0f32, 1.0] {
-                teeth.cuboid(at(s * 0.06, -0.36, 1.0), v(0.006, 0.022, 0.018), 0.0);
+                teeth.cuboid(on(s * 0.06, -0.38, 0.0), v(0.006, 0.022, 0.018), 0.0);
             }
             place(scene, root, &teeth, toon(0xffffff));
         }
@@ -803,11 +894,7 @@ pub fn character(
             let band: Vec<Vector3> = (0..=28)
                 .map(|k| {
                     let a = k as f32 / 28.0 * TAU;
-                    head + v(
-                        r * hx * 1.02 * a.cos(),
-                        r * hy * 0.5,
-                        r * hz * 1.02 * a.sin(),
-                    )
+                    head + v(r * hx * 0.9 * a.cos(), r * hy * 0.5, r * hz * 0.9 * a.sin())
                 })
                 .collect();
             hat.pipe(&band, &[0.025; 29], 6);
@@ -825,9 +912,9 @@ pub fn character(
                 .map(|k| {
                     let a = k as f32 / 28.0 * TAU;
                     head + v(
-                        r * hx * 1.01 * a.cos(),
-                        r * hy * 0.55,
-                        r * hz * 1.01 * a.sin(),
+                        r * hx * 0.86 * a.cos(),
+                        r * hy * 0.52,
+                        r * hz * 0.86 * a.sin(),
                     )
                 })
                 .collect();
@@ -898,16 +985,12 @@ pub fn character(
                 let ring: Vec<Vector3> = (0..=20)
                     .map(|k| {
                         let a = k as f32 / 20.0 * TAU;
-                        at(s * 0.34, 0.12, 1.12) + v(0.0, a.sin() * 0.07, a.cos() * 0.07)
+                        at(s * 0.3, 0.13, 1.1) + v(0.0, a.sin() * 0.085, a.cos() * 0.085)
                     })
                     .collect();
                 hat.pipe(&ring, &[0.012; 21], 6);
             }
-            hat.pipe(
-                &[at(-0.12, 0.14, 1.12), at(0.12, 0.14, 1.12)],
-                &[0.01, 0.01],
-                6,
-            );
+            hat.pipe(&[at(-0.1, 0.15, 1.1), at(0.1, 0.15, 1.1)], &[0.01, 0.01], 6);
         }
         Hat::Helmet => {
             hat.patch(
@@ -915,7 +998,7 @@ pub fn character(
                 r * 1.12,
                 v(hx, hy, hz),
                 (-PI, PI),
-                (0.0, 1.35),
+                (0.0, 1.0),
                 0.02,
                 d,
             );
@@ -923,8 +1006,8 @@ pub fn character(
                 head,
                 r * 1.13,
                 v(hx, hy, hz),
-                (-0.25, 0.25),
-                (0.0, 1.3),
+                (-0.14, 0.14),
+                (0.0, 0.98),
                 0.0,
                 d / 2,
             );
@@ -1140,13 +1223,19 @@ pub fn build(scene: &mut Scene, kart: usize, driver: usize, detail: u32) -> Kart
                     d,
                 );
             }
-            let arc: Vec<Vector3> = (0..13)
-                .map(|k| {
-                    let f = k as f32 / 12.0;
-                    v(0.86 + (f * PI).sin() * 0.06, 0.13, -0.62 + f * 1.24)
-                })
-                .collect();
-            second.sweep_flat(&arc, &[(0.06, 0.07); 13], 2.4, d);
+            // Les pare-chocs avant et arrière, arrondis, qui épousent la carrosserie.
+            for (x0, dir, half) in [(0.74f32, 1.0f32, 0.3f32), (-0.7, -1.0, 0.34)] {
+                let arc: Vec<Vector3> = (0..15)
+                    .map(|k| {
+                        let f = k as f32 / 14.0 * 2.0 - 1.0;
+                        v(x0 + dir * (1.0 - f * f) * 0.16, 0.16, f * half)
+                    })
+                    .collect();
+                second.sweep_flat(&arc, &[(0.055, 0.06); 15], 2.4, d);
+                for z in [-half, half] {
+                    second.sphere(v(x0, 0.16, z), 0.06, v(1.0, 0.95, 1.0), 12);
+                }
+            }
         }
         // Fusée : un cylindre effilé, trois ailerons, une tuyère.
         1 => {
@@ -1174,6 +1263,24 @@ pub fn build(scene: &mut Scene, kart: usize, driver: usize, detail: u32) -> Kart
                 );
             }
             chrome.tube(v(-0.86, 0.3, 0.0), v(-0.98, 0.3, 0.0), 0.14, 20);
+            // Des hublots sur les flancs.
+            let mut ports = Builder::new();
+            for x in [-0.42f32, 0.1] {
+                for s in [-1.0f32, 1.0] {
+                    chrome.sphere(v(x, 0.3, s * 0.275), 0.07, v(1.0, 1.0, 0.3), 14);
+                    ports.sphere(v(x, 0.3, s * 0.29), 0.05, v(1.0, 1.0, 0.3), 12);
+                }
+            }
+            place(
+                scene,
+                body,
+                &ports,
+                MeshStandardMaterial::new()
+                    .color(0x6fd8ff)
+                    .emissive(0x0a4a6a)
+                    .roughness(0.05)
+                    .metalness(0.3),
+            );
             white.loft(
                 Vector3::ZERO,
                 &[
@@ -1218,6 +1325,26 @@ pub fn build(scene: &mut Scene, kart: usize, driver: usize, detail: u32) -> Kart
                 8,
             );
             chrome.tube(v(-0.42, 1.0, 0.32), v(-0.38, 0.94, 0.32), 0.07, 14);
+            // Le rebord arrondi et la mousse du bain autour du pilote.
+            let lip: Vec<Vector3> = (0..=48)
+                .map(|k| {
+                    let a = k as f32 / 48.0 * TAU;
+                    let (c, sn) = (a.cos(), a.sin());
+                    // Un rectangle aux coins arrondis.
+                    let sx = c.signum() * c.abs().powf(0.3);
+                    let sz = sn.signum() * sn.abs().powf(0.3);
+                    v(-0.03 + sx * 0.64, 0.52, sz * 0.4)
+                })
+                .collect();
+            white.pipe(&lip, &[0.045; 49], 8);
+            let mut foam = Builder::new();
+            for k in 0..16 {
+                let a = k as f32 * 2.4;
+                let rr = 0.2 + (k % 4) as f32 * 0.07;
+                let p = v(-0.15 + a.cos() * rr * 1.3, 0.52, a.sin() * rr);
+                foam.sphere(p, 0.045 + (k % 3) as f32 * 0.02, v(1.0, 0.8, 1.0), 10);
+            }
+            place(scene, body, &foam, toon(0xf4fbff));
             let duck = v(0.66, 0.6, 0.0);
             let mut yellow = Builder::new();
             yellow.sphere(duck, 0.11, v(1.3, 0.8, 1.0), 14);
@@ -1248,6 +1375,12 @@ pub fn build(scene: &mut Scene, kart: usize, driver: usize, detail: u32) -> Kart
             for p in [path[0], path[8]] {
                 second.sphere(p, 0.07, v(1.0, 1.0, 1.0), 10);
             }
+            // L'étiquette ovale, sur chaque flanc.
+            let mut sticker = Builder::new();
+            for s in [-1.0f32, 1.0] {
+                sticker.sphere(v(0.3, 0.3, s * 0.355), 0.075, v(1.3, 0.8, 0.2), 12);
+            }
+            place(scene, body, &sticker, toon(0x2f7aff));
         }
         // Basket : semelle blanche, tige colorée, lacets.
         4 => {
@@ -1286,7 +1419,33 @@ pub fn build(scene: &mut Scene, kart: usize, driver: usize, detail: u32) -> Kart
                     6,
                 );
             }
-            second.sphere(v(-0.66, 0.5, 0.0), 0.09, v(0.6, 1.2, 1.0), 12);
+            // La languette à l'arrière, un bout renforcé blanc, la bande de semelle et
+            // une virgule sur chaque flanc.
+            second.sphere(v(-0.7, 0.52, 0.0), 0.1, v(0.45, 1.25, 1.1), 12);
+            white.sphere(v(0.74, 0.19, 0.0), 0.15, v(1.25, 0.55, 1.15), d / 2 + 4);
+            for s in [-1.0f32, 1.0] {
+                let stripe: Vec<Vector3> = (0..10)
+                    .map(|k| {
+                        let f = k as f32 / 9.0;
+                        let z = s * (0.33 - f * 0.04);
+                        v(-0.5 + f * 0.9, 0.3 - f * 0.1 + (f * PI).sin() * 0.05, z)
+                    })
+                    .collect();
+                second.pipe(
+                    &stripe,
+                    &[
+                        0.012, 0.03, 0.04, 0.04, 0.036, 0.03, 0.024, 0.018, 0.012, 0.004,
+                    ],
+                    8,
+                );
+            }
+            let band: Vec<Vector3> = (0..=40)
+                .map(|k| {
+                    let a = k as f32 / 40.0 * TAU;
+                    v(0.08 + a.cos() * 0.84, 0.17, a.sin() * 0.37)
+                })
+                .collect();
+            second.pipe(&band, &[0.018; 41], 6);
         }
         // Hot-dog : deux moitiés de pain, une saucisse, un zigzag de sauce.
         5 => {
@@ -1324,9 +1483,23 @@ pub fn build(scene: &mut Scene, kart: usize, driver: usize, detail: u32) -> Kart
         }
         // Théière : panse ronde, couvercle, bec et anse.
         6 => {
-            main.sphere(v(-0.05, 0.36, 0.0), 0.42, v(1.5, 0.7, 1.1), d);
-            second.sphere(v(-0.5, 0.62, 0.0), 0.14, v(1.0, 0.5, 1.0), d / 2 + 2);
-            white.sphere(v(-0.5, 0.7, 0.0), 0.04, v(1.0, 1.0, 1.0), 8);
+            // La panse est ouverte en haut : le pilote s'y installe.
+            let (pc, pr, ps) = (v(-0.05, 0.36, 0.0), 0.42, v(1.6, 0.7, 1.1));
+            main.patch(pc, pr, ps, (-PI, PI), (0.72, PI), 0.03, d + 8);
+            let rim: Vec<Vector3> = (0..=40)
+                .map(|k| {
+                    let a = k as f32 / 40.0 * TAU;
+                    pc + v(
+                        pr * ps.x * 0.72f32.sin() * a.cos(),
+                        pr * ps.y * 0.72f32.cos(),
+                        pr * ps.z * 0.72f32.sin() * a.sin(),
+                    )
+                })
+                .collect();
+            second.pipe(&rim, &[0.03; 41], 8);
+            // Le couvercle, posé en arrière comme un dossier.
+            second.sphere(v(-0.62, 0.66, 0.0), 0.15, v(0.45, 1.0, 1.0), d / 2 + 2);
+            white.sphere(v(-0.64, 0.82, 0.0), 0.04, v(1.0, 1.0, 1.0), 8);
             second.pipe(
                 &[v(0.55, 0.34, 0.0), v(0.78, 0.42, 0.0), v(0.92, 0.58, 0.0)],
                 &[0.08, 0.06, 0.045],
@@ -1478,6 +1651,28 @@ pub fn build(scene: &mut Scene, kart: usize, driver: usize, detail: u32) -> Kart
                 })
                 .collect();
             ring.pipe(&glow, &[0.03; 41], 8);
+            // Une guirlande d'ampoules qui alterne deux couleurs.
+            let mut bulbs = [Builder::new(), Builder::new()];
+            for k in 0..14 {
+                let a = k as f32 / 14.0 * TAU;
+                bulbs[k % 2].sphere(
+                    v(0.86 * a.cos(), 0.33, 0.86 * a.sin()),
+                    0.045,
+                    v(1.0, 1.0, 1.0),
+                    10,
+                );
+            }
+            for (b, color) in bulbs.iter().zip([0xffd23f, 0xff2e88]) {
+                place(
+                    scene,
+                    body,
+                    b,
+                    MeshStandardMaterial::new()
+                        .color(color)
+                        .emissive(color)
+                        .roughness(0.3),
+                );
+            }
             place(
                 scene,
                 body,
@@ -1498,6 +1693,18 @@ pub fn build(scene: &mut Scene, kart: usize, driver: usize, detail: u32) -> Kart
                 d,
             );
             glass = Some(dome);
+        }
+    }
+
+    // Deux pots d'échappement chromés à l'arrière des karts « moteur ».
+    if matches!(spec.shape, 0 | 4 | 8) {
+        for z in [-0.13f32, 0.13] {
+            chrome.pipe(
+                &[v(-0.45, 0.22, z), v(-0.72, 0.26, z), v(-0.86, 0.3, z * 1.2)],
+                &[0.03, 0.03, 0.04],
+                10,
+            );
+            dark.tube(v(-0.86, 0.3, z * 1.2), v(-0.87, 0.3, z * 1.2), 0.03, 10);
         }
     }
 
