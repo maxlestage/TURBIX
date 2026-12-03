@@ -441,6 +441,68 @@ impl Builder {
         self
     }
 
+    /// Comme [`Builder::ribbon`], mais le long d'un chemin ouvert, en suivant sa hauteur.
+    pub fn strip(&mut self, path: &[Vector3], from: f32, to: f32, y: f32) -> &mut Self {
+        let n = path.len();
+        let normal = |i: usize| {
+            let d = path[(i + 1).min(n - 1)] - path[i.saturating_sub(1)];
+            let d = v(d.x, 0.0, d.z).normalize();
+            v(-d.z, 0.0, d.x)
+        };
+        let mut along = 0.0f32;
+        for i in 0..n.saturating_sub(1) {
+            let j = i + 1;
+            let step = (path[j] - path[i]).length();
+            let (ni, nj) = (normal(i), normal(j));
+            let lift = v(0.0, y, 0.0);
+            let width = (to - from).abs();
+            let a = self.vertex_uv(path[i] + ni * from + lift, along, 0.0);
+            let b = self.vertex_uv(path[i] + ni * to + lift, along, width);
+            let c = self.vertex_uv(path[j] + nj * to + lift, along + step, width);
+            let d = self.vertex_uv(path[j] + nj * from + lift, along + step, 0.0);
+            self.quad(a, b, c, d, &|_| v(0.0, 1.0, 0.0));
+            along += step;
+        }
+        self
+    }
+
+    /// Une voûte en demi-cercle de rayon `r` le long d'un chemin, vue de l'intérieur
+    /// (`inside`, pour les tunnels) ou de l'extérieur. Texture : `u` en mètres / 4 le
+    /// long du chemin, `v` autour.
+    pub fn vault(&mut self, path: &[Vector3], r: f32, segments: u32, inside: bool) -> &mut Self {
+        let sign = if inside { 1.0 } else { -1.0 };
+        let n = path.len();
+        let mut rings = Vec::with_capacity(n);
+        let mut along = 0.0f32;
+        for i in 0..n {
+            if i > 0 {
+                along += (path[i] - path[i - 1]).length();
+            }
+            let d = path[(i + 1).min(n - 1)] - path[i.saturating_sub(1)];
+            let d = v(d.x, 0.0, d.z).normalize();
+            let side = v(-d.z, 0.0, d.x);
+            let ring: Vec<u32> = (0..=segments)
+                .map(|k| {
+                    let a = k as f32 / segments as f32 * std::f32::consts::PI;
+                    let p = path[i] + side * (r * a.cos()) + v(0.0, r * a.sin(), 0.0);
+                    self.vertex_uv(p, along / 4.0, k as f32 / segments as f32)
+                })
+                .collect();
+            rings.push((ring, path[i]));
+        }
+        for w in rings.windows(2) {
+            let ((ra, ca), (rb, _)) = (&w[0], &w[1]);
+            let c = *ca;
+            for k in 0..segments as usize {
+                self.quad(ra[k], ra[k + 1], rb[k + 1], rb[k], &|q| {
+                    // Vers l'axe du tunnel (ou à l'opposé).
+                    v(c.x - q.x, c.y + r * 0.2 - q.y, c.z - q.z) * sign
+                });
+            }
+        }
+        self
+    }
+
     pub fn build(&self) -> Geometry {
         BufferGeometry::new(
             self.positions.clone(),
@@ -448,6 +510,64 @@ impl Builder {
             self.uvs.clone(),
             self.indices.clone(),
         )
+    }
+
+    /// La coque de contour (style dessin animé) : la pièce gonflée de `thick` le long de
+    /// ses normales lissées, à dessiner par l'arrière en couleur sombre. `None` pour les
+    /// pièces trop petites, qui seraient noyées dans le trait.
+    pub fn outline(&self, thick: f32) -> Option<Geometry> {
+        let count = self.positions.len() / 3;
+        if count == 0 {
+            return None;
+        }
+        let at = |i: usize| {
+            v(
+                self.positions[i * 3],
+                self.positions[i * 3 + 1],
+                self.positions[i * 3 + 2],
+            )
+        };
+        let (mut lo, mut hi) = (at(0), at(0));
+        for i in 0..count {
+            let p = at(i);
+            lo = v(lo.x.min(p.x), lo.y.min(p.y), lo.z.min(p.z));
+            hi = v(hi.x.max(p.x), hi.y.max(p.y), hi.z.max(p.z));
+        }
+        if (hi - lo).length() < thick * 8.0 {
+            return None;
+        }
+        // Les normales sont moyennées par position (au millimètre) : les coutures de
+        // texture ne fendent pas le contour.
+        let key = |p: Vector3| {
+            (
+                (p.x * 1000.0).round() as i32,
+                (p.y * 1000.0).round() as i32,
+                (p.z * 1000.0).round() as i32,
+            )
+        };
+        let mut sums: std::collections::HashMap<(i32, i32, i32), Vector3> =
+            std::collections::HashMap::with_capacity(count);
+        for t in self.indices.as_chunks::<3>().0 {
+            let (a, b, c) = (at(t[0] as usize), at(t[1] as usize), at(t[2] as usize));
+            let n = (b - a).cross(c - a);
+            for p in [a, b, c] {
+                *sums.entry(key(p)).or_insert(Vector3::ZERO) += n;
+            }
+        }
+        let mut positions = Vec::with_capacity(self.positions.len());
+        for i in 0..count {
+            let p = at(i);
+            let n = sums.get(&key(p)).copied().unwrap_or(Vector3::ZERO);
+            let n = if n.length() > 1e-9 { n.normalize() } else { n };
+            let q = p + n * thick;
+            positions.extend_from_slice(&[q.x, q.y, q.z]);
+        }
+        Some(BufferGeometry::new(
+            positions,
+            Vec::new(),
+            Vec::new(),
+            self.indices.clone(),
+        ))
     }
 }
 

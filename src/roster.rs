@@ -2,7 +2,7 @@
 //! pas (noms, espèces, couleurs, formes, tracés). Les mots qui se traduisent (espèces,
 //! spécialités, formes, mondes) sont dans `i18n.rs`, désignés ici par leur numéro.
 
-use std::f32::consts::TAU;
+use std::f32::consts::{PI, TAU};
 
 // ----- Pilotes -----------------------------------------------------------------------
 
@@ -1399,8 +1399,223 @@ pub fn length(index: usize) -> f32 {
     total * 8.0
 }
 
-/// Le tracé en chemin SVG, dans une boîte de `size` × `size`, avec une marge.
-pub fn svg_path(index: usize, size: f32) -> String {
+/// La demi-largeur de la piste, en mètres (la course 3D l'utilise aussi).
+pub const ROAD: f32 = 3.4;
+
+/// Un passage secret : il quitte la piste au point `from` (fraction du tour), la
+/// rejoint en `to`, et suit une courbe douce qui ne croise jamais la piste.
+#[derive(Clone, Debug)]
+pub struct Secret {
+    pub from: f32,
+    pub to: f32,
+    /// Le chemin, en mètres, du départ à l'arrivée (64 points).
+    pub path: Vec<(f32, f32)>,
+    /// Les mètres gagnés par rapport à la piste.
+    pub saved: f32,
+}
+
+fn dist(a: (f32, f32), b: (f32, f32)) -> f32 {
+    ((a.0 - b.0).powi(2) + (a.1 - b.1).powi(2)).sqrt()
+}
+
+fn polyline_length(pts: &[(f32, f32)]) -> f32 {
+    pts.windows(2).map(|w| dist(w[0], w[1])).sum()
+}
+
+/// Vrai si les segments `ab` et `cd` se croisent.
+#[cfg(test)]
+fn crosses(a: (f32, f32), b: (f32, f32), c: (f32, f32), d: (f32, f32)) -> bool {
+    let o = |p: (f32, f32), q: (f32, f32), r: (f32, f32)| {
+        (q.0 - p.0) * (r.1 - p.1) - (q.1 - p.1) * (r.0 - p.0)
+    };
+    o(a, b, c) * o(a, b, d) < 0.0 && o(c, d, a) * o(c, d, b) < 0.0
+}
+
+/// Les points (sur 240) où chaque passage secret quitte la piste et la rejoint. Ils ont été
+/// choisis une fois pour toutes par [`tests::search_secrets`], qui garde le raccourci le
+/// plus intéressant ; [`tests::every_circuit_has_a_secret_passage_and_a_bridge`] vérifie
+/// qu'ils restent valides.
+const SECRETS: [(u8, u8); 50] = [
+    (62, 158),
+    (86, 170),
+    (52, 148),
+    (84, 176),
+    (78, 150),
+    (64, 152),
+    (62, 166),
+    (62, 146),
+    (72, 176),
+    (84, 184),
+    (78, 154),
+    (70, 158),
+    (66, 154),
+    (80, 168),
+    (86, 174),
+    (78, 146),
+    (72, 164),
+    (66, 158),
+    (82, 158),
+    (78, 150),
+    (72, 168),
+    (88, 188),
+    (78, 174),
+    (76, 148),
+    (74, 150),
+    (90, 150),
+    (90, 182),
+    (48, 152),
+    (66, 158),
+    (72, 164),
+    (62, 150),
+    (72, 148),
+    (96, 176),
+    (64, 144),
+    (82, 146),
+    (86, 158),
+    (82, 162),
+    (72, 160),
+    (52, 156),
+    (70, 158),
+    (86, 150),
+    (68, 148),
+    (54, 146),
+    (46, 150),
+    (54, 158),
+    (54, 146),
+    (60, 160),
+    (64, 148),
+    (70, 170),
+    (64, 152),
+];
+
+/// Le passage secret du circuit `index`.
+pub fn secret(index: usize) -> Secret {
+    let (i1, i2) = SECRETS[index % 50];
+    let pts = layout(index, 240);
+    let (path, saved) = shortcut(&pts, i1 as usize, i2 as usize);
+    Secret {
+        from: i1 as f32 / 240.0,
+        to: i2 as f32 / 240.0,
+        path,
+        saved,
+    }
+}
+
+fn bezier(p0: (f32, f32), p1: (f32, f32), p2: (f32, f32), p3: (f32, f32), t: f32) -> (f32, f32) {
+    let u = 1.0 - t;
+    let (a, b, c, d) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t);
+    (
+        a * p0.0 + b * p1.0 + c * p2.0 + d * p3.0,
+        a * p0.1 + b * p1.1 + c * p2.1 + d * p3.1,
+    )
+}
+
+/// Le raccourci entre les points `i1` et `i2` de la piste : une courbe de Bézier qui
+/// bifurque en douceur (à mi-chemin entre l'axe de la piste et la corde), et les mètres
+/// qu'elle fait gagner.
+fn shortcut(pts: &[(f32, f32)], i1: usize, i2: usize) -> (Vec<(f32, f32)>, f32) {
+    let n = pts.len();
+    let unit = |v: (f32, f32)| {
+        let l = (v.0 * v.0 + v.1 * v.1).sqrt().max(1e-4);
+        (v.0 / l, v.1 / l)
+    };
+    let tangent = |i: usize| {
+        let (a, b) = (pts[(i + n - 2) % n], pts[(i + 2) % n]);
+        unit((b.0 - a.0, b.1 - a.1))
+    };
+    let (p1, p2) = (pts[i1], pts[i2]);
+    let chord = dist(p1, p2);
+    let cd = unit((p2.0 - p1.0, p2.1 - p1.1));
+    let (t1, t2) = (tangent(i1), tangent(i2));
+    let d1 = unit((t1.0 + cd.0 * 0.8, t1.1 + cd.1 * 0.8));
+    let d2 = unit((t2.0 + cd.0 * 0.8, t2.1 + cd.1 * 0.8));
+    let k = chord * 0.36;
+    let c1 = (p1.0 + d1.0 * k, p1.1 + d1.1 * k);
+    let c2 = (p2.0 - d2.0 * k, p2.1 - d2.1 * k);
+    let path: Vec<(f32, f32)> = (0..64)
+        .map(|j| bezier(p1, c1, c2, p2, j as f32 / 63.0))
+        .collect();
+    let arc: f32 = (i1..i2).map(|i| dist(pts[i], pts[i + 1])).sum();
+    let saved = arc - polyline_length(&path);
+    (path, saved)
+}
+
+/// Vrai si le raccourci reste loin de la piste (sauf près de ses deux bouts) et ne la
+/// croise jamais.
+#[cfg(test)]
+fn shortcut_is_clear(pts: &[(f32, f32)], i1: usize, i2: usize, path: &[(f32, f32)]) -> bool {
+    let n = pts.len();
+    let chord = dist(pts[i1], pts[i2]);
+    let gap = |m: usize, i: usize| (m as i32 - i as i32).unsigned_abs();
+    // Près des deux bouts, le raccourci s'écarte peu à peu de la piste ; ailleurs, il en
+    // reste loin (une piste entière et un talus d'écart).
+    let clear = path.iter().enumerate().all(|(j, &q)| {
+        let t = j as f32 / 63.0;
+        let need = (t.min(1.0 - t) * chord * 0.45).min(2.0 * ROAD);
+        pts.iter().enumerate().all(|(m, &p)| {
+            let near = gap(m, i1).min(gap(m, i2));
+            if near < 3 {
+                true
+            } else if near < 20 {
+                need < 1.0 || dist(p, q) > need
+            } else {
+                dist(p, q) > 2.0 * ROAD + 2.5
+            }
+        })
+    });
+    clear
+        && !path.windows(2).skip(3).take(57).any(|w| {
+            (0..n).any(|m| {
+                let near = (m as i32 - i1 as i32).abs() < 5 || (m as i32 - i2 as i32).abs() < 5;
+                !near && crosses(w[0], w[1], pts[m], pts[(m + 1) % n])
+            })
+        })
+}
+
+/// Le pont du circuit `index` : son milieu (fraction du tour) et sa demi-longueur. Il est
+/// posé sur la portion la plus droite, loin du départ et du passage secret.
+pub fn bridge(index: usize) -> (f32, f32) {
+    let pts = layout(index, 240);
+    let n = pts.len();
+    let half = 9usize;
+    let sec = secret(index);
+    let far = |f: f32, g: f32| {
+        let d = (f - g).rem_euclid(1.0);
+        d.min(1.0 - d)
+    };
+    let mut best = (f32::MAX, 0.5);
+    for c in half + 20..n - half - 20 {
+        let f = c as f32 / n as f32;
+        if far(f, sec.from) < 0.08 || far(f, sec.to) < 0.08 {
+            continue;
+        }
+        // La courbure cumulée sur la fenêtre : plus elle est faible, plus c'est droit.
+        let mut bend = 0.0;
+        for k in c - half..c + half {
+            let (a, b, d) = (pts[k - 1], pts[k], pts[k + 1]);
+            let (u, w) = ((b.0 - a.0, b.1 - a.1), (d.0 - b.0, d.1 - b.1));
+            bend += (u.0 * w.1 - u.1 * w.0).abs() / (dist(a, b) * dist(b, d)).max(1e-4);
+        }
+        if bend < best.0 {
+            best = (bend, f);
+        }
+    }
+    (best.1, half as f32 / n as f32 * 1.6)
+}
+
+/// La hauteur de la piste à la fraction de tour `s` : le dos d'âne du pont.
+pub fn height(index: usize, s: f32) -> f32 {
+    let (center, half) = bridge(index);
+    let d = (s - center + 0.5).rem_euclid(1.0) - 0.5;
+    if d.abs() >= half {
+        0.0
+    } else {
+        2.2 * 0.5 * (1.0 + (d / half * PI).cos())
+    }
+}
+
+/// La transformation mètres → boîte SVG de `size` (avec une marge) du circuit `index`.
+fn svg_map(index: usize, size: f32) -> impl Fn((f32, f32)) -> (f32, f32) {
     let pts = layout(index, 96);
     let (mut lo, mut hi) = ((f32::MAX, f32::MAX), (f32::MIN, f32::MIN));
     for &(x, y) in &pts {
@@ -1411,28 +1626,59 @@ pub fn svg_path(index: usize, size: f32) -> String {
     let scale = (size - 2.0 * margin) / (hi.0 - lo.0).max(hi.1 - lo.1);
     let ox = (size - (hi.0 - lo.0) * scale) / 2.0;
     let oy = (size - (hi.1 - lo.1) * scale) / 2.0;
+    move |(x, y)| ((x - lo.0) * scale + ox, (y - lo.1) * scale + oy)
+}
+
+fn svg_polyline(pts: &[(f32, f32)], map: impl Fn((f32, f32)) -> (f32, f32), close: bool) -> String {
     let mut d = String::new();
-    for (i, &(x, y)) in pts.iter().enumerate() {
-        let (px, py) = ((x - lo.0) * scale + ox, (y - lo.1) * scale + oy);
+    for (i, &p) in pts.iter().enumerate() {
+        let (px, py) = map(p);
         d.push_str(&format!(
             "{}{px:.1} {py:.1}",
             if i == 0 { "M" } else { "L" }
         ));
     }
-    d.push('Z');
+    if close {
+        d.push('Z');
+    }
     d
+}
+
+/// Le tracé en chemin SVG, dans une boîte de `size` × `size`, avec une marge.
+pub fn svg_path(index: usize, size: f32) -> String {
+    svg_polyline(&layout(index, 96), svg_map(index, size), true)
+}
+
+/// Le passage secret en chemin SVG, dans la même boîte que [`svg_path`].
+pub fn svg_secret(index: usize, size: f32) -> String {
+    let path = secret(index).path;
+    let thin: Vec<(f32, f32)> = path
+        .iter()
+        .step_by(3)
+        .copied()
+        .chain(path.last().copied())
+        .collect();
+    svg_polyline(&thin, svg_map(index, size), false)
+}
+
+/// Le pont en chemin SVG, dans la même boîte que [`svg_path`].
+pub fn svg_bridge(index: usize, size: f32) -> String {
+    let pts = layout(index, 240);
+    let (center, half) = bridge(index);
+    let from = ((center - half) * 240.0) as usize;
+    let to = ((center + half) * 240.0) as usize;
+    svg_polyline(&pts[from..=to.min(239)], svg_map(index, size), false)
 }
 
 /// Le point de départ du tracé SVG (pour le drapeau).
 pub fn svg_start(index: usize, size: f32) -> (f32, f32) {
-    let path = svg_path(index, size);
-    let first = path
-        .trim_start_matches('M')
-        .split('L')
-        .next()
-        .unwrap_or("0 0");
-    let mut it = first.split(' ').filter_map(|v| v.parse::<f32>().ok());
-    (it.next().unwrap_or(0.0), it.next().unwrap_or(0.0))
+    svg_map(index, size)(layout(index, 96)[0])
+}
+
+/// Le milieu du passage secret dans la boîte SVG (pour l'étoile).
+pub fn svg_secret_mid(index: usize, size: f32) -> (f32, f32) {
+    let path = secret(index).path;
+    svg_map(index, size)(path.get(path.len() / 2).copied().unwrap_or((0.0, 0.0)))
 }
 
 #[cfg(test)]
@@ -1465,6 +1711,58 @@ mod tests {
         for (i, c) in CHARACTERS.iter().enumerate() {
             assert!(c.species < sp::COUNT, "{i}");
             assert!(c.class < 3);
+        }
+    }
+
+    /// Cherche, pour chaque circuit, le meilleur passage secret, et affiche la table
+    /// `SECRETS` (`cargo test --release search_secrets -- --ignored --nocapture`).
+    #[test]
+    #[ignore]
+    fn search_secrets() {
+        let mut table = Vec::new();
+        for index in 0..50 {
+            let pts = layout(index, 240);
+            let n = pts.len();
+            let spacing = polyline_length(&pts) / n as f32;
+            let mut best: Option<(f32, usize, usize)> = None;
+            for gap in (24..=104).step_by(4) {
+                for i1 in (12..n - 12 - gap).step_by(2) {
+                    let i2 = i1 + gap;
+                    let chord = dist(pts[i1], pts[i2]);
+                    if chord > gap as f32 * spacing * 0.72 || chord < 12.0 {
+                        continue;
+                    }
+                    let (path, saved) = shortcut(&pts, i1, i2);
+                    if saved < 8.0 || !shortcut_is_clear(&pts, i1, i2, &path) {
+                        continue;
+                    }
+                    let score = saved.min(26.0) * (0.6 + 0.8 * hash(index, 300 + i1 as u32));
+                    if best.is_none_or(|(s, _, _)| score > s) {
+                        best = Some((score, i1, i2));
+                    }
+                }
+            }
+            let (_, i1, i2) = best.unwrap_or_else(|| panic!("circuit {index} : aucun raccourci"));
+            table.push(format!("({i1}, {i2})"));
+        }
+        println!("SECRETS = [{}]", table.join(", "));
+    }
+
+    #[test]
+    fn every_circuit_has_a_secret_passage_and_a_bridge() {
+        for (i, &(i1, i2)) in SECRETS.iter().enumerate() {
+            let sec = secret(i);
+            let pts = layout(i, 240);
+            assert!(
+                shortcut_is_clear(&pts, i1 as usize, i2 as usize, &sec.path),
+                "circuit {i} : passage secret invalide"
+            );
+            assert!(sec.saved > 6.0, "circuit {i} : {} m gagnés", sec.saved);
+            assert!(sec.from < sec.to);
+            let (center, half) = bridge(i);
+            assert!(half > 0.0 && center > 0.05 && center < 0.95, "{i}");
+            assert!(height(i, center) > 2.0);
+            assert_eq!(height(i, 0.0), 0.0);
         }
     }
 

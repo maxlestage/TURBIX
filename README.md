@@ -26,11 +26,11 @@ en 2D, avec énormément d'animations. Français · English · Español.
 | ♿ **Accessibilité** | profil de pilotage de référence (main gauche, assistance complète, accélération automatique), pilotage à un pouce, inversion des commandes, assistance à la conduite, accessibilité visuelle, cognitive et audio |
 | 🎮 **Manette interactive** | un îlot WebAssembly : un téléphone en paysage, la manette sous un seul pouce ; main gauche ou droite, inversion, accélération auto, taille des boutons, niveau d'assistance, et le kart réagit à chaque bouton |
 | 🌅 **Héros** | coucher de soleil rétro, étoiles, nuages, collines en parallaxe, kart qui roule avec flammes et fumée |
-| 🏁 **Course 3D en direct** | une course de cinq karts en WebGL 2 (Rust/WebAssembly) sur l'un des 50 circuits, avec les décors de son monde : dérapages, étincelles, boîtes mystère, plaques turbo ; un appui déclenche un turbo |
+| 🏁 **Course 3D en direct** | une course de cinq karts en WebGL 2 (Rust/WebAssembly) sur l'un des 50 circuits, avec les décors de son monde et son monument géant à l'horizon (volcan, château, pyramides, gratte-ciel, cupcake géant…) : passage secret sous une colline (tunnel éclairé, portail caché), pont en dos d'âne au-dessus d'une rivière, tribune, dérapages, étincelles, boîtes mystère, plaques turbo ; un appui déclenche un turbo |
 | 🦊 **50 pilotes** | 50 personnages cartoon originaux (45 espèces : renarde, robot, licorne, pieuvre, yéti…), chacun avec sa fiche (catégorie, statistiques, kart préféré, circuit fétiche) et sa vue 3D qu'on fait tourner au doigt |
 | 🛁 **50 karts** | 10 formes délirantes × 5 (classique, fusée, baignoire, banane, basket, hot-dog, théière, requin, buggy, soucoupe), roues et décorations variées, statistiques, vue 3D |
 | 🧨 **Objets** | quatre objets animés et les huit familles d'objets, lisibles sans le son |
-| 🗺️ **50 circuits dans 10 mondes** | îles tropicales, villes futuristes, forêts enchantées, montagnes enneigées, déserts, mondes fantastiques, zones industrielles, circuits aériens, royaume des bonbons, volcans ; chaque tracé est unique (mini-carte animée, longueur, difficulté) et « Essayer en 3D » y lance la course |
+| 🗺️ **50 circuits dans 10 mondes** | îles tropicales, villes futuristes, forêts enchantées, montagnes enneigées, déserts, mondes fantastiques, zones industrielles, circuits aériens, royaume des bonbons, volcans ; chaque tracé est unique (mini-carte animée, longueur, difficulté) et cache son passage secret nommé, avec le raccourci et le pont dessinés sur la mini-carte ; « Essayer en 3D » y lance la course |
 | 🏆 **Modes, progression, innovations** | Grand Prix, Multijoueur, Contre-la-montre, Arène, Défis, Salons privés ; boutique cosmétique sans pay-to-win ; dix fonctionnalités originales |
 | 🛠️ **Fiche technique et objectifs V1** | iPhone/iPad et Android, paysage, Unity 6 (proposition actuelle), C#, 8 circuits, 8 personnages, 12 karts, 12 objets |
 | 🗺️ **Feuille de route et principes** | les six phases, du prototype aux stores, et les dix principes non négociables |
@@ -71,7 +71,7 @@ Le lecteur glTF est écrit en Rust (`src/gltf.rs`) et testé sans navigateur.
 | Serveur, pages, export statique | `src/server/` (une `paquets::App`, pages rendues par Active) |
 | Textes en trois langues | `src/i18n.rs` (une traduction oubliée ne compile pas) |
 | Îlots (pilotes, karts, circuits, manette) | `src/islands.rs` (rendus par le serveur, hydratés dans le navigateur) |
-| Les 50 pilotes, 50 karts, 50 circuits | `src/roster.rs` (données, statistiques, tracés) |
+| Les 50 pilotes, 50 karts, 50 circuits | `src/roster.rs` (données, statistiques, tracés, passages secrets, ponts) |
 | Pilotes et karts 3D cartoon | `src/toon.rs` (générés en Rust, aucun fichier 3D) |
 | Animations, scènes 3D et course | `src/client/` (Rust compilé en WebAssembly) |
 | Vignettes des vitrines | `public/assets/roster/` (rendues depuis la scène 3D) |
