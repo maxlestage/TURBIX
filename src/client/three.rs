@@ -680,8 +680,18 @@ fn showroom(canvas: &HtmlElement) {
             let pilot = wanted.2 == "character";
             let back = if poster { 1.2 } else { 1.0 };
             if pilot {
-                controls.target = Vector3::new(-0.15, 0.72, 0.0);
-                camera.position.set(2.2 * back, 1.25 * back, 2.0 * back);
+                // Un portrait : la tête et les épaules, de trois quarts face.
+                use crate::roster::{CHARACTERS, KARTS, SPECIES, ex};
+                let tall = SPECIES[CHARACTERS[wanted.1].species].extras & ex::NECK != 0;
+                let lift = if KARTS[wanted.0].wheels == 2 {
+                    0.07
+                } else {
+                    0.0
+                };
+                let head = Vector3::new(-0.3, 0.78 + lift + if tall { 0.2 } else { 0.0 }, 0.0);
+                let back = if poster { 1.2 } else { 1.4 };
+                controls.target = head + Vector3::new(0.0, 0.04, 0.0);
+                camera.position = head + Vector3::new(1.45, 0.2, 0.95) * back;
             } else {
                 controls.target = Vector3::new(0.05, 0.45, 0.0);
                 camera.position.set(2.9 * back, 1.3 * back, 3.2 * back);
@@ -706,7 +716,12 @@ fn showroom(canvas: &HtmlElement) {
         // Le sujet doit tenir en largeur : sur une toile étroite (téléphone), le champ
         // vertical s'ouvre pour garder 40° à l'horizontale.
         let aspect = renderer.aspect().max(0.2);
-        let horizontal = 40.0f32.to_radians();
+        let horizontal = if shown.2 == "character" {
+            36.0f32
+        } else {
+            40.0
+        }
+        .to_radians();
         let needed = 2.0 * ((horizontal / 2.0).tan() / aspect).atan();
         camera.fov = needed.to_degrees().max(26.0);
         controls.update(&mut camera);
