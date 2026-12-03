@@ -85,7 +85,10 @@ async fn the_home_page_has_every_section() {
         for secret in t.secrets {
             assert!(html.contains(secret), "passage secret {secret}");
         }
-        assert!(html.contains("race__secret"), "la bannière du passage secret");
+        assert!(
+            html.contains("race__secret"),
+            "la bannière du passage secret"
+        );
         assert!(html.contains("Race. Drift. Dominate."));
         assert!(html.contains("ctl__pads"), "la manette à une main");
         assert!(html.contains(t.profile_title));
