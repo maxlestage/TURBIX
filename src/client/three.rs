@@ -691,7 +691,7 @@ fn showroom(canvas: &HtmlElement) {
                 let head = Vector3::new(-0.3, 0.78 + lift + if tall { 0.2 } else { 0.0 }, 0.0);
                 let back = if poster { 1.2 } else { 1.4 };
                 controls.target = head + Vector3::new(0.0, 0.04, 0.0);
-                camera.position = head + Vector3::new(1.45, 0.2, 0.95) * back;
+                camera.position = head + Vector3::new(1.6, 0.18, 0.72) * back;
             } else {
                 controls.target = Vector3::new(0.05, 0.45, 0.0);
                 camera.position.set(2.9 * back, 1.3 * back, 3.2 * back);

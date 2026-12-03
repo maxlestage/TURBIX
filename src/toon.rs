@@ -20,7 +20,7 @@ use crate::roster::{self, Ears, Hat, Snout, Tail, ex};
 fn toon(color: u32) -> MeshStandardMaterial {
     MeshStandardMaterial::new()
         .color(color)
-        .roughness(0.5)
+        .roughness(0.4)
         .metalness(0.0)
 }
 
@@ -29,6 +29,14 @@ fn shiny(color: u32) -> MeshStandardMaterial {
         .color(color)
         .roughness(0.22)
         .metalness(0.1)
+}
+
+/// La peinture laquée des carrosseries : un reflet net, un soupçon de métal.
+fn lacquer(color: u32) -> MeshStandardMaterial {
+    MeshStandardMaterial::new()
+        .color(color)
+        .roughness(0.14)
+        .metalness(0.25)
 }
 
 /// L'épaisseur du trait de contour, en mètres.
@@ -45,7 +53,9 @@ fn place(
     material: impl Into<Material>,
 ) -> ObjectId {
     let id = place_plain(scene, parent, b, material);
-    ink(scene, parent, b, INK);
+    // Un trait plus épais sur les grosses pièces, plus fin sur les petites.
+    let thick = (b.size() * 0.016).clamp(INK * 0.6, INK * 1.45);
+    ink(scene, parent, b, thick);
     id
 }
 
@@ -229,9 +239,9 @@ pub fn character(
     }
 
     // La tête.
-    let head = s0 + v(-0.02, 0.62 + neck, 0.0);
+    let head = s0 + v(-0.02, 0.65 + neck, 0.0);
     let (hx, hy, hz) = spec.head;
-    let r = 0.27;
+    let r = 0.3;
     let at = |az: f32, el: f32, k: f32| {
         head + v(
             r * k * hx * el.cos() * az.cos(),
@@ -256,9 +266,11 @@ pub fn character(
     // Les volumes du visage (centre, demi-axes) : les traits se posent sur leur surface.
     let mut shells: Vec<(Vector3, Vector3)> = vec![(head, v(r * hx, r * hy, r * hz))];
     if !matches!(c.species, roster::sp::ROBOT | roster::sp::GHOST) {
-        let fc = at(0.0, -0.2, 0.62);
-        face.sphere(fc, 0.17, v(0.7, 0.75, 1.15), d + 6);
-        shells.push((fc, v(0.17 * 0.7, 0.17 * 0.75, 0.17 * 1.15)));
+        // Un masque clair en cœur, bien en avant : il porte les yeux et la bouche.
+        let fc = at(0.0, -0.16, 0.5);
+        let (fr, fs) = (0.21, v(0.78, 0.82, 1.22));
+        face.sphere(fc, fr, fs, d + 10);
+        shells.push((fc, v(fr * fs.x, fr * fs.y, fr * fs.z)));
     }
     if spec.snout == Snout::Muzzle {
         shells.push((at(0.0, -0.22, 0.86), v(0.12, 0.09, 0.12)));
@@ -309,6 +321,9 @@ pub fn character(
     let mut pupils = Builder::new();
     let mut shines = Builder::new();
     let mut brows = Builder::new();
+    let mut lids = Builder::new();
+    let mut lashes = Builder::new();
+    let mut rims = Builder::new();
     // La couleur des iris, propre à chaque pilote.
     let iris = [
         0x3a8ad0, 0x2fa86a, 0x8a5a32, 0x7b5cff, 0xd08a1a, 0x1aa8a8, 0xc0306a, 0x4a6a2a,
@@ -340,43 +355,94 @@ pub fn character(
                 place(scene, root, &stalk, fur());
                 top + v(0.03, 0.0, 0.0)
             } else {
-                on(s * 0.3, 0.14, -0.022)
+                on(s * 0.3, 0.12, -0.035)
             };
             if has(ex::MASK) || has(ex::EYEPATCH) {
                 let mut patch = Builder::new();
                 patch.sphere(eye - v(0.02, 0.0, 0.0), 0.085, v(0.5, 0.85, 1.05), 10);
                 place(scene, root, &patch, toon(0x26262e));
             }
-            // De grands yeux ovales, un iris coloré, une pupille et deux reflets.
-            whites.sphere(eye, 0.09, v(0.5, 1.3, 0.88), d / 2 + 4);
-            irises.sphere(
-                eye + v(0.03, -0.01, -s * 0.006),
-                0.056,
-                v(0.45, 1.2, 0.95),
-                14,
-            );
+            // De grands yeux ovales, presque jointifs : un iris coloré à deux tons, une
+            // grosse pupille, deux reflets, et une paupière dessinée d'un trait épais.
+            let (n, up) = if has(ex::STALKS) {
+                (v(1.0, 0.0, 0.0), v(0.0, 1.0, 0.0))
+            } else {
+                let n = (eye - head).normalize();
+                let up = (v(0.0, 1.0, 0.0) - n * n.y).normalize();
+                (n, up)
+            };
+            let side = n.cross(up).normalize();
+            let (eh, ew) = (0.135, 0.088);
+            whites.sphere(eye, 1.0, v(0.055, eh, ew), d / 2 + 8);
+            let look = eye + n * 0.03 - up * 0.012 - side * (s * 0.006);
+            irises.sphere(look, 1.0, v(0.04, 0.085, 0.062), 20);
+            rims.sphere(look - n * 0.004, 1.0, v(0.04, 0.094, 0.07), 16);
             pupils.sphere(
-                eye + v(0.045, -0.012, -s * 0.008),
-                0.032,
-                v(0.4, 1.2, 0.95),
+                look + n * 0.024 - up * 0.008,
+                1.0,
+                v(0.026, 0.05, 0.036),
+                16,
+            );
+            shines.sphere(
+                look + n * 0.035 + up * 0.04 + side * 0.022,
+                0.024,
+                v(0.5, 1.2, 1.0),
                 10,
             );
             shines.sphere(
-                eye + v(0.062, 0.035, -s * 0.016),
-                0.017,
+                look + n * 0.03 - up * 0.045 - side * 0.02,
+                0.011,
                 v(0.5, 1.0, 1.0),
                 8,
             );
-            shines.sphere(eye + v(0.058, -0.04, s * 0.012), 0.008, v(0.5, 1.0, 1.0), 6);
-            // Des sourcils décidés, un peu froncés vers le nez.
+            if !has(ex::STALKS) {
+                // La paupière : un arc épais sur le haut de l'œil, relevé vers l'extérieur.
+                let arc: Vec<Vector3> = (0..=10)
+                    .map(|k| {
+                        let t = 0.12 + k as f32 / 10.0 * 0.76;
+                        let a = t * PI;
+                        eye + up * (eh * 1.02 * a.sin())
+                            + side * (s * ew * 1.08 * a.cos())
+                            + n * 0.018
+                    })
+                    .collect();
+                let radii: Vec<f32> = (0..=10)
+                    .map(|k| {
+                        let f = k as f32 / 10.0;
+                        0.006 + 0.012 * (f * PI).sin() + 0.007 * (1.0 - f)
+                    })
+                    .collect();
+                lids.pipe(&arc, &radii, 6);
+                // Des cils au coin extérieur, pour une partie des pilotes.
+                if index.is_multiple_of(3) {
+                    for (t, lift) in [(0.16f32, 0.05f32), (0.28, 0.042)] {
+                        let a = t * PI;
+                        let base = eye
+                            + up * (eh * 1.02 * a.sin())
+                            + side * (s * ew * 1.08 * a.cos())
+                            + n * 0.018;
+                        let tip = base + up * lift + side * (s * 0.035);
+                        lashes.pipe(&[base, tip], &[0.008, 0.002], 5);
+                    }
+                }
+            }
+            // Des sourcils arrondis, au-dessus de la paupière.
             if !has(ex::STALKS) && !matches!(c.hat, Hat::Goggles | Hat::Helmet) {
-                let b0 = on(s * 0.46, 0.47, 0.004);
-                let b1 = on(s * 0.32, 0.54, 0.008);
-                let b2 = on(s * 0.15, 0.47, 0.006);
-                brows.pipe(&[b0, b1, b2], &[0.014, 0.019, 0.012], 6);
+                let b0 = eye + up * (eh + 0.055) + side * (s * ew * 0.95) + n * 0.01;
+                let b1 = eye + up * (eh + 0.085) + n * 0.005;
+                let b2 = eye + up * (eh + 0.06) - side * (s * ew * 0.8) + n * 0.01;
+                brows.pipe(&[b0, b1, b2], &[0.012, 0.019, 0.013], 6);
             }
         }
-        place(scene, root, &whites, toon(0xffffff));
+        let lid_material = toon(INK_COLOR).roughness(0.6);
+        if !lids.is_empty() {
+            place_plain(scene, root, &lids, lid_material.clone());
+        }
+        if !lashes.is_empty() {
+            place_plain(scene, root, &lashes, lid_material);
+        }
+        place_plain(scene, root, &rims, shiny(shade(iris, 0.55)));
+        place(scene, root, &whites, shiny(0xffffff));
         place_plain(scene, root, &irises, shiny(iris));
         place_plain(scene, root, &pupils, shiny(0x15151c));
         if !brows.is_empty() {
@@ -478,28 +544,67 @@ pub fn character(
             }
         }
     }
-    // La bouche souriante (sauf les becs).
+    // La bouche : grand sourire ouvert, langue rose, dents du haut (sauf les becs).
     if spec.snout != Snout::Beak && spec.snout != Snout::Long {
-        let smile: Vec<Vector3> = (0..9)
+        let (mouth_el, wide) = if spec.snout == Snout::Muzzle {
+            (-0.4, 0.5)
+        } else {
+            (-0.36, 0.56)
+        };
+        let center = on(0.0, mouth_el - 0.05, -0.022);
+        let n = (center - head).normalize();
+        let up = (v(0.0, 1.0, 0.0) - n * n.y).normalize();
+        let mut inside = Builder::new();
+        inside.sphere(center, 1.0, v(0.04, 0.062, 0.1), 20);
+        place_plain(scene, root, &inside, toon(0x5a1028).roughness(0.7));
+        let mut tongue = Builder::new();
+        tongue.sphere(
+            center + n * 0.022 - up * 0.032,
+            1.0,
+            v(0.026, 0.03, 0.06),
+            16,
+        );
+        place_plain(scene, root, &tongue, shiny(0xff6a8a));
+        let mut teeth = Builder::new();
+        teeth.sphere(
+            center + n * 0.022 + up * 0.045,
+            1.0,
+            v(0.018, 0.015, 0.065),
+            14,
+        );
+        if has(ex::TEETH) {
+            for s in [-1.0f32, 1.0] {
+                teeth.pipe(
+                    &[
+                        center + n * 0.02 + up * 0.03 + v(0.0, 0.0, s * 0.045),
+                        center + n * 0.02 - up * 0.005 + v(0.0, 0.0, s * 0.045),
+                    ],
+                    &[0.012, 0.002],
+                    5,
+                );
+            }
+        }
+        place_plain(scene, root, &teeth, shiny(0xffffff));
+        // La lèvre : un trait qui épouse le haut de la bouche et remonte aux coins.
+        let smile: Vec<Vector3> = (0..11)
             .map(|k| {
-                let f = k as f32 / 8.0 - 0.5;
-                on(f * 0.56, -0.33 - (1.0 - (f * 2.0).powi(2)) * 0.07, 0.002)
+                let f = k as f32 / 10.0 - 0.5;
+                on(
+                    f * wide,
+                    mouth_el + (f * 2.0).powi(2) * 0.045 - (1.0 - (f * 2.0).powi(2)) * 0.012,
+                    0.003,
+                )
             })
             .collect();
-        let mut mouth = Builder::new();
-        mouth.pipe(
+        let mut lip = Builder::new();
+        lip.pipe(
             &smile,
-            &[0.01, 0.014, 0.016, 0.017, 0.017, 0.017, 0.016, 0.014, 0.01],
+            &[
+                0.012, 0.009, 0.008, 0.008, 0.008, 0.008, 0.008, 0.008, 0.008, 0.009, 0.012,
+            ],
             6,
         );
-        place_plain(scene, root, &mouth, toon(0x6a1a2a));
-        if has(ex::TEETH) {
-            let mut teeth = Builder::new();
-            for s in [-1.0f32, 1.0] {
-                teeth.cuboid(on(s * 0.06, -0.38, 0.0), v(0.006, 0.022, 0.018), 0.0);
-            }
-            place_plain(scene, root, &teeth, toon(0xffffff));
-        }
+        place_plain(scene, root, &lip, toon(INK_COLOR));
     }
 
     // Les oreilles.
@@ -1481,7 +1586,7 @@ pub fn build(scene: &mut Scene, kart: usize, driver: usize, detail: u32) -> Kart
                 })
                 .collect();
             swoosh.pipe(&band, &[0.018; 41], 6);
-            place_plain(scene, body, &swoosh, shiny(spec.second));
+            place_plain(scene, body, &swoosh, lacquer(spec.second));
         }
         // Hot-dog : deux moitiés de pain, une saucisse, un zigzag de sauce.
         5 => {
@@ -1797,9 +1902,9 @@ pub fn build(scene: &mut Scene, kart: usize, driver: usize, detail: u32) -> Kart
         _ => {}
     }
 
-    let paint = vec![place(scene, body, &main, shiny(spec.main))];
+    let paint = vec![place(scene, body, &main, lacquer(spec.main))];
     if !second.is_empty() {
-        place(scene, body, &second, shiny(spec.second));
+        place(scene, body, &second, lacquer(spec.second));
     }
     if !white.is_empty() {
         place(scene, body, &white, shiny(0xf8f8fc));
