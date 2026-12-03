@@ -1246,6 +1246,7 @@ pub const CIRCUITS: [Circuit; 50] = [
 /// Une boucle de points (x, z).
 type Loop = Vec<(f32, f32)>;
 
+#[cfg(test)]
 /// Le rayon de virage le plus serré d'une boucle de points (en mètres).
 fn tightest(pts: &[(f32, f32)], step: usize) -> f32 {
     let n = pts.len();
@@ -1305,75 +1306,266 @@ pub fn layout(index: usize, n: usize) -> Vec<(f32, f32)> {
 
 /// Le tracé dense (240 points) d'un circuit, calculé une fois.
 fn shape(index: usize) -> Vec<(f32, f32)> {
-    const DENSE: usize = 240;
-    let difficulty = CIRCUITS[index].difficulty as f32;
-    let count = 6 + (hash(index, 50) * 3.0) as usize + CIRCUITS[index].difficulty as usize;
-    let step = TAU / count as f32;
-    let turn = hash(index, 51) * TAU;
-    let control: Vec<(f32, f32)> = (0..count)
-        .map(|j| {
-            let a = turn + j as f32 * step + (hash(index, 60 + j as u32) - 0.5) * step * 0.5;
-            let r = 1.0 - hash(index, 90 + j as u32) * (0.3 + 0.12 * difficulty);
-            (r * a.cos(), r * a.sin())
+    // Un gabarit de tracé (os, U, C, L, rein, dents de scie, peigne, spirale, chicane,
+    // M), retourné, étiré et bousculé ; si deux portions de piste se frôlent, on
+    // atténue les bousculades et on recommence.
+    let mut depth = 1.0;
+    loop {
+        let pts = resample(&shape_with(index, depth), 240);
+        if depth < 0.2 || separated(&pts) {
+            break pts_start(pts);
+        }
+        depth -= 0.25;
+    }
+}
+
+/// Vrai si deux portions de piste éloignées le long du tracé restent à au moins
+/// deux largeurs de piste l'une de l'autre.
+fn separated(pts: &[(f32, f32)]) -> bool {
+    let n = pts.len();
+    let step = (0..n).map(|i| dist(pts[i], pts[(i + 1) % n])).sum::<f32>() / n as f32;
+    let apart = (36.0 / step).ceil() as usize;
+    (0..n).all(|i| {
+        (0..n).all(|j| {
+            let gap = i.abs_diff(j).min(n - i.abs_diff(j));
+            gap < apart || dist(pts[i], pts[j]) > 2.0 * ROAD + 6.0
+        })
+    })
+}
+
+/// Les gabarits de tracés, dans une boîte de ±1 × ±0,7.
+const TEMPLATES: [&[(f32, f32)]; 10] = [
+    // L'os.
+    &[
+        (-1.0, -0.6),
+        (-0.35, -0.2),
+        (0.35, -0.2),
+        (1.0, -0.6),
+        (1.0, 0.6),
+        (0.35, 0.2),
+        (-0.35, 0.2),
+        (-1.0, 0.6),
+    ],
+    // Le U.
+    &[
+        (-1.0, -0.7),
+        (1.0, -0.7),
+        (1.0, 0.7),
+        (0.35, 0.7),
+        (0.35, -0.1),
+        (-0.35, -0.1),
+        (-0.35, 0.7),
+        (-1.0, 0.7),
+    ],
+    // Le C.
+    &[
+        (-1.0, -0.7),
+        (1.0, -0.7),
+        (1.0, -0.22),
+        (-0.25, -0.22),
+        (-0.25, 0.22),
+        (1.0, 0.22),
+        (1.0, 0.7),
+        (-1.0, 0.7),
+    ],
+    // Le L.
+    &[
+        (-1.0, -0.7),
+        (1.0, -0.7),
+        (1.0, -0.02),
+        (0.1, -0.02),
+        (0.1, 0.7),
+        (-1.0, 0.7),
+    ],
+    // Le rein.
+    &[
+        (-1.0, -0.6),
+        (0.0, -0.75),
+        (1.0, -0.6),
+        (1.0, 0.6),
+        (0.35, 0.7),
+        (0.0, 0.15),
+        (-0.35, 0.7),
+        (-1.0, 0.6),
+    ],
+    // Les dents de scie.
+    &[
+        (-1.0, -0.7),
+        (1.0, -0.7),
+        (1.0, 0.7),
+        (0.5, 0.15),
+        (0.0, 0.7),
+        (-0.5, 0.15),
+        (-1.0, 0.7),
+    ],
+    // Le peigne.
+    &[
+        (-1.0, -0.7),
+        (1.0, -0.7),
+        (1.0, 0.7),
+        (0.6, 0.7),
+        (0.6, 0.0),
+        (0.2, 0.0),
+        (0.2, 0.7),
+        (-0.2, 0.7),
+        (-0.2, 0.0),
+        (-0.6, 0.0),
+        (-0.6, 0.7),
+        (-1.0, 0.7),
+    ],
+    // La spirale.
+    &[
+        (-1.0, -0.7),
+        (1.0, -0.7),
+        (1.0, 0.7),
+        (-0.2, 0.7),
+        (-0.2, 0.08),
+        (0.4, 0.08),
+        (0.4, -0.25),
+        (-1.0, -0.25),
+    ],
+    // La chicane.
+    &[
+        (-1.0, -0.7),
+        (-0.1, -0.7),
+        (0.1, -0.35),
+        (0.3, -0.7),
+        (1.0, -0.7),
+        (1.0, 0.7),
+        (-1.0, 0.7),
+    ],
+    // Le M.
+    &[
+        (-1.0, -0.7),
+        (-0.45, -0.7),
+        (-0.45, 0.2),
+        (0.0, -0.25),
+        (0.45, 0.2),
+        (0.45, -0.7),
+        (1.0, -0.7),
+        (1.0, 0.7),
+        (-1.0, 0.7),
+    ],
+];
+
+/// Le tracé du circuit `index` : le gabarit, dont chaque coin est arrondi d'un arc de
+/// cercle (rayon de 11 à 31 m) relié au suivant par une ligne droite.
+fn shape_with(index: usize, depth: f32) -> Vec<(f32, f32)> {
+    let template = TEMPLATES[(index * 7 + 3) % TEMPLATES.len()];
+    let fx = if hash(index, 30) < 0.5 { -1.0 } else { 1.0 };
+    let fy = if hash(index, 31) < 0.5 { -1.0 } else { 1.0 };
+    let stretch = 1.15 + hash(index, 40) * 0.4;
+    let mut corners: Vec<(f32, f32)> = template
+        .iter()
+        .enumerate()
+        .map(|(j, &(x, y))| {
+            let jx = (hash(index, 60 + j as u32) - 0.5) * 0.1 * depth;
+            let jy = (hash(index, 80 + j as u32) - 0.5) * 0.1 * depth;
+            ((fx * x + jx) * 76.0 * stretch, (fy * y + jy) * 58.0)
         })
         .collect();
-    // Catmull-Rom fermée, finement échantillonnée.
-    let mut dense = Vec::with_capacity(count * 32);
-    for j in 0..count {
-        let p = |k: usize| control[(j + k + count - 1) % count];
-        let (p0, p1, p2, p3) = (p(0), p(1), p(2), p(3));
-        for q in 0..32 {
-            let t = q as f32 / 32.0;
-            let (t2, t3) = (t * t, t * t * t);
-            let f = |a: f32, b: f32, c: f32, d: f32| {
-                0.5 * (2.0 * b
-                    + (c - a) * t
-                    + (2.0 * a - 5.0 * b + 4.0 * c - d) * t2
-                    + (3.0 * b - a - 3.0 * c + d) * t3)
-            };
-            dense.push((f(p0.0, p1.0, p2.0, p3.0), f(p0.1, p1.1, p2.1, p3.1)));
-        }
-    }
-    let stretch = 1.2 + hash(index, 40) * 0.45;
-    let fit = |pts: &[(f32, f32)]| -> Vec<(f32, f32)> {
-        // Centre la boucle et l'étire à ±(32 × étirement) × ±24 m.
-        let (mut lo, mut hi) = ((f32::MAX, f32::MAX), (f32::MIN, f32::MIN));
-        for &(x, y) in pts {
-            lo = (lo.0.min(x), lo.1.min(y));
-            hi = (hi.0.max(x), hi.1.max(y));
-        }
-        let (cx, cy) = ((lo.0 + hi.0) / 2.0, (lo.1 + hi.1) / 2.0);
-        let (sx, sy) = (
-            32.0 * stretch / ((hi.0 - lo.0) / 2.0).max(1e-3),
-            24.0 / ((hi.1 - lo.1) / 2.0).max(1e-3),
-        );
-        pts.iter()
-            .map(|&(x, y)| ((x - cx) * sx, (y - cy) * sy))
-            .collect()
+    let m = corners.len();
+    let mut radius: Vec<f32> = (0..m)
+        .map(|k| 11.0 + hash(index, 120 + k as u32) * 20.0)
+        .collect();
+    let unit = |a: (f32, f32), b: (f32, f32)| {
+        let l = dist(a, b).max(1e-4);
+        ((b.0 - a.0) / l, (b.1 - a.1) / l)
     };
-    let mut pts = fit(&resample(&dense, DENSE));
-    // Un lissage large (noyau triangulaire de ±4 points) arrondit les virages trop serrés.
-    for _ in 0..200 {
-        if tightest(&pts, 3) > 5.2 {
+    let angle = |c: &[(f32, f32)], k: usize| {
+        let (u, w) = (unit(c[(k + m - 1) % m], c[k]), unit(c[k], c[(k + 1) % m]));
+        (u.0 * w.0 + u.1 * w.1).clamp(-1.0, 1.0).acos()
+    };
+    // Les arcs doivent tenir sur les côtés : on réduit les rayons trop grands…
+    for _ in 0..40 {
+        let tangent: Vec<f32> = (0..m)
+            .map(|k| radius[k] * (angle(&corners, k) / 2.0).tan())
+            .collect();
+        let mut fits = true;
+        for k in 0..m {
+            let side = dist(corners[k], corners[(k + 1) % m]) * 0.92;
+            let need = tangent[k] + tangent[(k + 1) % m];
+            if need > side {
+                let f = side / need;
+                radius[k] *= f;
+                radius[(k + 1) % m] *= f;
+                fits = false;
+            }
+        }
+        if fits {
             break;
         }
-        let smooth: Vec<(f32, f32)> = (0..DENSE)
-            .map(|i| {
-                let mut sum = (0.0, 0.0);
-                for k in -4i32..=4 {
-                    let w = (5 - k.abs()) as f32 / 25.0;
-                    let p = pts[(i as i32 + k).rem_euclid(DENSE as i32) as usize];
-                    sum = (sum.0 + p.0 * w, sum.1 + p.1 * w);
-                }
-                sum
-            })
-            .collect();
-        pts = fit(&smooth);
     }
-    // Le départ est placé là où la piste est la plus à droite.
-    let start = (0..DENSE)
-        .max_by(|&a, &b| pts[a].0.total_cmp(&pts[b].0))
-        .unwrap_or(0);
+    // … et si un virage devient trop serré, tout le tracé grandit.
+    let tight = radius.iter().copied().fold(f32::MAX, f32::min);
+    if tight < 10.0 {
+        let grow = (10.0 / tight).min(1.6);
+        for c in &mut corners {
+            *c = (c.0 * grow, c.1 * grow);
+        }
+        for r in &mut radius {
+            *r *= grow;
+        }
+    }
+    let mut out = Vec::new();
+    for k in 0..m {
+        let (a, b, c) = (corners[(k + m - 1) % m], corners[k], corners[(k + 1) % m]);
+        let (u, w) = (unit(a, b), unit(b, c));
+        let t = radius[k] * (angle(&corners, k) / 2.0).tan();
+        let p0 = (b.0 - u.0 * t, b.1 - u.1 * t);
+        let p1 = (b.0 + w.0 * t, b.1 + w.1 * t);
+        let left = u.0 * w.1 - u.1 * w.0 > 0.0;
+        let normal = if left { (-u.1, u.0) } else { (u.1, -u.0) };
+        let center = (p0.0 + normal.0 * radius[k], p0.1 + normal.1 * radius[k]);
+        let a0 = (p0.1 - center.1).atan2(p0.0 - center.0);
+        let a1 = (p1.1 - center.1).atan2(p1.0 - center.0);
+        let mut da = a1 - a0;
+        while da > PI {
+            da -= TAU;
+        }
+        while da < -PI {
+            da += TAU;
+        }
+        let steps = ((da.abs() * radius[k] / 0.5) as usize).max(2);
+        for q in 0..=steps {
+            let a = a0 + da * q as f32 / steps as f32;
+            out.push((
+                center.0 + radius[k] * a.cos(),
+                center.1 + radius[k] * a.sin(),
+            ));
+        }
+    }
+    out
+}
+
+/// Place le départ et le sens de rotation.
+fn pts_start(mut pts: Vec<(f32, f32)>) -> Vec<(f32, f32)> {
+    const DENSE: usize = 240;
+    // Le départ est placé au milieu de la plus longue ligne droite.
+    let bend = |i: usize| {
+        let (a, b, c) = (pts[(i + DENSE - 1) % DENSE], pts[i], pts[(i + 1) % DENSE]);
+        let (u, w) = ((b.0 - a.0, b.1 - a.1), (c.0 - b.0, c.1 - b.1));
+        (u.0 * w.1 - u.1 * w.0).abs() / (dist(a, b) * dist(b, c)).max(1e-6)
+    };
+    let straight: Vec<bool> = (0..DENSE).map(|i| bend(i) < 0.004).collect();
+    let mut best = (0usize, 0usize);
+    for i in 0..DENSE {
+        if straight[i] && !straight[(i + DENSE - 1) % DENSE] {
+            let run = (0..DENSE)
+                .take_while(|&k| straight[(i + k) % DENSE])
+                .count();
+            if run > best.1 {
+                best = (i, run);
+            }
+        }
+    }
+    let start = if best.1 > 0 {
+        (best.0 + best.1 / 3) % DENSE
+    } else {
+        (0..DENSE)
+            .max_by(|&a, &b| pts[a].0.total_cmp(&pts[b].0))
+            .unwrap_or(0)
+    };
     pts.rotate_left(start);
     // Sens antihoraire (vu du dessus, `z` vers le bas sur la carte) comme avant.
     let area: f32 = (0..DENSE)
@@ -1388,7 +1580,7 @@ fn shape(index: usize) -> Vec<(f32, f32)> {
     pts
 }
 
-/// La longueur d'un circuit, en mètres (tracé à l'échelle du jeu : ×8).
+/// La longueur d'un circuit, en mètres (tracé à l'échelle du jeu : ×4).
 pub fn length(index: usize) -> f32 {
     let pts = layout(index, 240);
     let mut total = 0.0;
@@ -1396,7 +1588,7 @@ pub fn length(index: usize) -> f32 {
         let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
         total += ((b.0 - a.0).powi(2) + (b.1 - a.1).powi(2)).sqrt();
     }
-    total * 8.0
+    total * 4.0
 }
 
 /// La demi-largeur de la piste, en mètres (la course 3D l'utilise aussi).
@@ -1436,56 +1628,56 @@ fn crosses(a: (f32, f32), b: (f32, f32), c: (f32, f32), d: (f32, f32)) -> bool {
 /// plus intéressant ; [`tests::every_circuit_has_a_secret_passage_and_a_bridge`] vérifie
 /// qu'ils restent valides.
 const SECRETS: [(u8, u8); 50] = [
-    (62, 158),
-    (86, 170),
-    (52, 148),
-    (84, 176),
-    (78, 150),
-    (64, 152),
-    (62, 166),
-    (62, 146),
-    (72, 176),
-    (84, 184),
-    (78, 154),
-    (70, 158),
-    (66, 154),
-    (80, 168),
-    (86, 174),
-    (78, 146),
-    (72, 164),
-    (66, 158),
-    (82, 158),
-    (78, 150),
-    (72, 168),
-    (88, 188),
-    (78, 174),
-    (76, 148),
-    (74, 150),
-    (90, 150),
-    (90, 182),
-    (48, 152),
-    (66, 158),
-    (72, 164),
-    (62, 150),
-    (72, 148),
-    (96, 176),
-    (64, 144),
-    (82, 146),
-    (86, 158),
-    (82, 162),
-    (72, 160),
-    (52, 156),
-    (70, 158),
-    (86, 150),
-    (68, 148),
-    (54, 146),
-    (46, 150),
-    (54, 158),
-    (54, 146),
-    (60, 160),
-    (64, 148),
-    (70, 170),
-    (64, 152),
+    (52, 128),
+    (154, 206),
+    (52, 124),
+    (118, 190),
+    (32, 88),
+    (112, 196),
+    (166, 222),
+    (138, 162),
+    (20, 80),
+    (170, 218),
+    (146, 194),
+    (20, 84),
+    (98, 138),
+    (32, 96),
+    (56, 108),
+    (108, 184),
+    (38, 94),
+    (154, 206),
+    (22, 90),
+    (42, 90),
+    (146, 190),
+    (36, 88),
+    (78, 102),
+    (76, 140),
+    (166, 218),
+    (40, 96),
+    (148, 200),
+    (114, 142),
+    (132, 176),
+    (118, 154),
+    (24, 88),
+    (24, 88),
+    (142, 166),
+    (34, 90),
+    (82, 138),
+    (34, 102),
+    (50, 102),
+    (170, 210),
+    (34, 86),
+    (42, 90),
+    (138, 218),
+    (164, 212),
+    (138, 198),
+    (46, 106),
+    (150, 202),
+    (160, 216),
+    (26, 78),
+    (24, 72),
+    (136, 188),
+    (16, 80),
 ];
 
 /// Le passage secret du circuit `index`.
@@ -1586,7 +1778,7 @@ pub fn bridge(index: usize) -> (f32, f32) {
     let mut best = (f32::MAX, 0.5);
     for c in half + 20..n - half - 20 {
         let f = c as f32 / n as f32;
-        if far(f, sec.from) < 0.08 || far(f, sec.to) < 0.08 {
+        if far(f, sec.from) < 0.08 || far(f, sec.to) < 0.08 || far(f, 0.0) < 0.12 {
             continue;
         }
         // La courbure cumulée sur la fenêtre : plus elle est faible, plus c'est droit.
@@ -1603,15 +1795,30 @@ pub fn bridge(index: usize) -> (f32, f32) {
     (best.1, half as f32 / n as f32 * 1.6)
 }
 
-/// La hauteur de la piste à la fraction de tour `s` : le dos d'âne du pont.
+/// Le relief de la piste à la fraction de tour `s`, sans le pont : des collines
+/// douces (jusqu'à 8 m), plates au départ et autour du pont, qui enjambe une rivière.
+pub fn elevation(index: usize, s: f32) -> f32 {
+    let difficulty = CIRCUITS[index % 50].difficulty as f32;
+    let wave = |n: f32| (1.0 - (TAU * n * s).cos()) / 2.0;
+    let hills = (1.0 + hash(index, 400) * 2.0 + difficulty * 0.5) * wave(1.0)
+        + hash(index, 401) * 2.0 * wave(2.0)
+        + hash(index, 402) * (0.6 + difficulty * 0.3) * wave(3.0);
+    let (center, half) = bridge(index);
+    let d = ((s - center + 0.5).rem_euclid(1.0) - 0.5).abs();
+    let flat = ((d - half * 1.3) / 0.07).clamp(0.0, 1.0);
+    hills * flat * flat * (3.0 - 2.0 * flat)
+}
+
+/// La hauteur de la piste à la fraction de tour `s` : le relief et le dos d'âne du pont.
 pub fn height(index: usize, s: f32) -> f32 {
     let (center, half) = bridge(index);
     let d = (s - center + 0.5).rem_euclid(1.0) - 0.5;
-    if d.abs() >= half {
+    let bump = if d.abs() >= half {
         0.0
     } else {
         2.2 * 0.5 * (1.0 + (d / half * PI).cos())
-    }
+    };
+    elevation(index, s) + bump
 }
 
 /// La transformation mètres → boîte SVG de `size` (avec une marge) du circuit `index`.
@@ -1733,10 +1940,14 @@ mod tests {
                         continue;
                     }
                     let (path, saved) = shortcut(&pts, i1, i2);
-                    if saved < 8.0 || !shortcut_is_clear(&pts, i1, i2, &path) {
+                    let total = spacing * n as f32;
+                    if saved < 8.0
+                        || saved > 0.16 * total
+                        || !shortcut_is_clear(&pts, i1, i2, &path)
+                    {
                         continue;
                     }
-                    let score = saved.min(26.0) * (0.6 + 0.8 * hash(index, 300 + i1 as u32));
+                    let score = saved.min(40.0) * (0.6 + 0.8 * hash(index, 300 + i1 as u32));
                     if best.is_none_or(|(s, _, _)| score > s) {
                         best = Some((score, i1, i2));
                     }
@@ -1758,16 +1969,29 @@ mod tests {
                 "circuit {i} : passage secret invalide"
             );
             assert!(sec.saved > 6.0, "circuit {i} : {} m gagnés", sec.saved);
+            assert!(
+                sec.saved < 0.17 * length(i) / 4.0,
+                "circuit {i} : raccourci trop long"
+            );
             assert!(sec.from < sec.to);
             let (center, half) = bridge(i);
             assert!(half > 0.0 && center > 0.05 && center < 0.95, "{i}");
             assert!(height(i, center) > 2.0);
-            assert_eq!(height(i, 0.0), 0.0);
+            assert!(
+                elevation(i, center).abs() < 1e-3,
+                "{i} : le pont est au ras de l'eau"
+            );
+            assert!(height(i, 0.0).abs() < 1e-3);
+            let top = (0..100)
+                .map(|k| elevation(i, k as f32 / 100.0))
+                .fold(0.0, f32::max);
+            assert!(top > 1.0 && top < 9.0, "{i} : {top} m");
         }
     }
 
     #[test]
     fn layouts_are_closed_and_do_not_cross() {
+        let pts_dense = |i: usize| layout(i, 240);
         for i in 0..50 {
             let pts = layout(i, 120);
             // Aucun segment non voisin ne se croise.
@@ -1787,7 +2011,8 @@ mod tests {
                 }
             }
             let len = length(i);
-            assert!(len > 600.0 && len < 2500.0, "{i} : {len}");
+            assert!(len > 1700.0 && len < 4600.0, "{i} : {len}");
+            assert!(separated(&pts_dense(i)), "le circuit {i} se frôle");
             assert!(svg_path(i, 100.0).ends_with('Z'));
         }
         // Les virages restent assez larges pour une piste de 6,8 m (pas de repli).
@@ -1795,7 +2020,7 @@ mod tests {
             .map(|i| super::tightest(&layout(i, 480), 6))
             .fold(f32::MAX, f32::min);
         println!("rayon de virage minimal : {tightest:.1} m");
-        assert!(tightest > 4.5, "virage trop serré : {tightest} m");
+        assert!(tightest > 9.0, "virage trop serré : {tightest} m");
         for k in 0..50 {
             for s in kart_stats(k).into_iter().chain(character_stats(k)) {
                 assert!((1..=10).contains(&s));

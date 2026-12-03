@@ -441,6 +441,37 @@ impl Builder {
         self
     }
 
+    /// Un terrain : une grille de `cols` × `rows` cases de `cell` mètres à partir de
+    /// `(x0, z0)`, à la hauteur `f(x, z)`. Texture : `u`, `v` en mètres.
+    pub fn heightfield(
+        &mut self,
+        (x0, z0): (f32, f32),
+        (cols, rows): (usize, usize),
+        cell: f32,
+        f: impl Fn(f32, f32) -> f32,
+    ) -> &mut Self {
+        let first = (self.positions.len() / 3) as u32;
+        for r in 0..=rows {
+            for c in 0..=cols {
+                let (x, z) = (x0 + c as f32 * cell, z0 + r as f32 * cell);
+                self.vertex_uv(v(x, f(x, z), z), x, z);
+            }
+        }
+        let at = |c: usize, r: usize| first + (r * (cols + 1) + c) as u32;
+        for r in 0..rows {
+            for c in 0..cols {
+                self.quad(
+                    at(c, r),
+                    at(c + 1, r),
+                    at(c + 1, r + 1),
+                    at(c, r + 1),
+                    &|_| v(0.0, 1.0, 0.0),
+                );
+            }
+        }
+        self
+    }
+
     /// Comme [`Builder::ribbon`], mais le long d'un chemin ouvert, en suivant sa hauteur.
     pub fn strip(&mut self, path: &[Vector3], from: f32, to: f32, y: f32) -> &mut Self {
         let n = path.len();
@@ -515,6 +546,22 @@ impl Builder {
     /// La coque de contour (style dessin animé) : la pièce gonflée de `thick` le long de
     /// ses normales lissées, à dessiner par l'arrière en couleur sombre. `None` pour les
     /// pièces trop petites, qui seraient noyées dans le trait.
+    /// La diagonale de la boîte englobante (0 si vide).
+    pub fn size(&self) -> f32 {
+        let count = self.positions.len() / 3;
+        if count == 0 {
+            return 0.0;
+        }
+        let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+        for i in 0..count {
+            for a in 0..3 {
+                lo[a] = lo[a].min(self.positions[i * 3 + a]);
+                hi[a] = hi[a].max(self.positions[i * 3 + a]);
+            }
+        }
+        v(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]).length()
+    }
+
     pub fn outline(&self, thick: f32) -> Option<Geometry> {
         let count = self.positions.len() / 3;
         if count == 0 {
@@ -618,6 +665,9 @@ fn glyph(c: char) -> [u8; 7] {
         '7' => [
             0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b01000, 0b01000,
         ],
+        '?' => [
+            0b01110, 0b10001, 0b00001, 0b00110, 0b00100, 0b00000, 0b00100,
+        ],
         _ => [0; 7],
     }
 }
@@ -691,6 +741,8 @@ pub struct Textures {
     pub banner: Texture,
     /// Le feuillage.
     pub foliage: Texture,
+    /// Les faces des boîtes mystère : un « ? » blanc sur un arc-en-ciel.
+    pub mystery: Texture,
 }
 
 thread_local! {
@@ -907,7 +959,33 @@ pub fn textures() -> Textures {
                     [(150.0 * c) as u8, (220.0 * c) as u8, (140.0 * c) as u8, 255]
                 })
                 .repeat(3.0, 3.0);
+                let mystery = Texture::from_fn(128, 128, |x, y| {
+                    let (x, y) = (x as i32, 127 - y as i32);
+                    let mark = |dx: i32, dy: i32| ink("?", 34, 22, 12, x + dx, y + dy);
+                    let edge = x.min(y).min(127 - x).min(127 - y);
+                    if mark(0, 0) {
+                        return [255, 255, 255, 255];
+                    }
+                    if (-5..=5)
+                        .step_by(5)
+                        .any(|dx| (-5..=5).step_by(5).any(|dy| mark(dx, dy)))
+                    {
+                        return [40, 20, 70, 255];
+                    }
+                    if edge < 7 {
+                        return [255, 246, 214, 255];
+                    }
+                    // Un dégradé arc-en-ciel en diagonale, un peu nacré.
+                    let h = (x + y) as f32 / 256.0 * 6.0;
+                    let c = |o: f32| {
+                        let k = (h + o).rem_euclid(6.0);
+                        let t = (k - 3.0).abs() - 1.0;
+                        (150.0 + 105.0 * t.clamp(0.0, 1.0)) as u8
+                    };
+                    [c(0.0), c(4.0), c(2.0), 255]
+                });
                 Textures {
+                    mystery,
                     livery,
                     tire,
                     plate,
