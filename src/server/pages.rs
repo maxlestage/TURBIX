@@ -3,7 +3,7 @@
 use paquets::prelude::*;
 
 use super::Site;
-use crate::data::{AUTHOR, CREW, GAMEPLAY_ICONS, ITEMS, REPOSITORY, SECTIONS, STATS, TRACKS};
+use crate::data::{AUTHOR, GAMEPLAY_ICONS, ITEMS, REPOSITORY, SECTIONS, STATS, TRACKS};
 use crate::i18n::{Card, Lang, Texts};
 use crate::icons::{icon, logo};
 use crate::routes::{Page as PageKind, Route, base, link};
@@ -510,8 +510,8 @@ pub fn home(ctx: &Ctx<'_>) -> Page {
         .child(gameplay(t))
         .child(race(t))
         .child(items(t))
-        .child(tracks(t))
-        .child(crew(t))
+        .child(tracks(ctx))
+        .child(crew(ctx))
         .child(garage(ctx))
         .child(modes(t))
         .child(progress(t))
@@ -882,6 +882,7 @@ fn race(t: &Texts) -> Element {
                 div()
                     .class("race__frame")
                     .attr("data-reveal", "")
+                    .attr("data-circuit", "0")
                     .attr("data-lap", t.race_lap)
                     .attr("data-boost", t.race_boost)
                     .child(
@@ -902,7 +903,16 @@ fn race(t: &Texts) -> Element {
                                     .class("race__lap")
                                     .text(format!("{} 1/3", t.race_lap)),
                             )
-                            .child(span().class("race__pos").text("P1")),
+                            .child(span().class("race__pos").text("P1"))
+                            .child(
+                                span()
+                                    .class("race__track")
+                                    .text(format!("{} ", t.now_racing))
+                                    .child(
+                                        b().class("race__name")
+                                            .text(crate::roster::CIRCUITS[0].name),
+                                    ),
+                            ),
                     )
                     .child(
                         div()
@@ -996,7 +1006,8 @@ fn items(t: &Texts) -> Element {
     )
 }
 
-fn tracks(t: &Texts) -> Element {
+fn tracks(ctx: &Ctx<'_>) -> Element {
+    let t = ctx.t();
     section_el("tracks", "tracks").child(
         div()
             .class("wrap")
@@ -1042,44 +1053,33 @@ fn tracks(t: &Texts) -> Element {
                         },
                     )),
             )
-            .child(tag_row(&t.tracks_features, "spark")),
+            .child(tag_row(&t.tracks_features, "spark"))
+            .child(
+                div()
+                    .class("subhead")
+                    .attr("data-reveal", "")
+                    .child(h3().class("subhead__title").text(t.circuits_title))
+                    .child(p().class("subhead__lead").text(t.circuits_lead)),
+            )
+            .child(island(
+                "circuits",
+                ctx.lang().code(),
+                crate::islands::circuits,
+            )),
     )
 }
 
-fn crew(t: &Texts) -> Element {
+fn crew(ctx: &Ctx<'_>) -> Element {
+    let t = ctx.t();
     section_el("crew", "crew").child(
         div()
             .class("wrap")
             .child(head(7, t.crew_label, t.crew_title, Some(t.crew_lead)))
-            .child(
-                div()
-                    .class("crew__grid")
-                    .children(CREW.iter().zip(t.crew).enumerate().map(
-                        |(i, ((name, helmet, visor, emblem), (role, text)))| {
-                            article()
-                                .class("racer")
-                                .attr("data-reveal", "")
-                                .attr("data-tilt", "")
-                                .style(format!("{};--helmet:{helmet};--visor:{visor}", delay(i)))
-                                .child(
-                                    div()
-                                        .class("racer__avatar")
-                                        .attr("aria-hidden", "true")
-                                        .child(span().class("racer__halo"))
-                                        .child(
-                                            span()
-                                                .class("racer__helmet")
-                                                .child(span().class("racer__visor"))
-                                                .child(span().class("racer__eyes")),
-                                        )
-                                        .child(span().class("racer__emblem").text(*emblem)),
-                                )
-                                .child(h3().class("racer__name").text(*name))
-                                .child(span().class("racer__role").text(role))
-                                .child(p().class("racer__text").text(text))
-                        },
-                    )),
-            )
+            .child(div().attr("data-reveal", "").child(island(
+                "pilots",
+                ctx.lang().code(),
+                crate::islands::pilots,
+            )))
             .child(tag_row(&t.crew_features, "star")),
     )
 }
@@ -1089,11 +1089,11 @@ fn garage(ctx: &Ctx<'_>) -> Element {
     section_el("garage", "garage").child(
         div()
             .class("wrap")
-            .child(head(8, t.garage_label, t.garage_title, Some(t.garage_lead)))
-            .child(div().class("garage").attr("data-reveal", "").child(island(
-                "garage",
+            .child(head(8, t.garage_label, t.karts_title, Some(t.karts_lead)))
+            .child(div().attr("data-reveal", "").child(island(
+                "karts",
                 ctx.lang().code(),
-                crate::islands::garage,
+                crate::islands::karts,
             )))
             .child(ticks("checklist", &t.garage_list))
             .child(

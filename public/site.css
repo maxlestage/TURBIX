@@ -2157,258 +2157,8 @@ ol {
 }
 
 /* Pilotes */
-.crew__grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.8rem;
-}
-
-.racer {
-  --rx: 0deg;
-  --ry: 0deg;
-  display: grid;
-  justify-items: center;
-  align-content: start;
-  gap: 0.25rem;
-  padding: 1.2rem 0.8rem 1.3rem;
-  border-radius: var(--radius);
-  background: linear-gradient(180deg, color-mix(in srgb, var(--helmet) 25%, transparent), var(--card) 55%);
-  border: 1px solid var(--line);
-  text-align: center;
-  transform: perspective(900px) rotateX(var(--rx)) rotateY(var(--ry));
-  transition:
-    transform 0.4s var(--smooth),
-    opacity 0.7s var(--smooth);
-}
-
-.racer__avatar {
-  position: relative;
-  width: 96px;
-  height: 96px;
-  margin-bottom: 0.5rem;
-  animation: float 2.6s ease-in-out calc(var(--i) * -0.4s) infinite alternate;
-}
-
-.racer__halo {
-  position: absolute;
-  inset: -6px;
-  border-radius: 50%;
-  background: conic-gradient(var(--helmet), var(--visor), var(--helmet));
-  opacity: 0.6;
-  filter: blur(6px);
-  animation: spin 4s linear infinite;
-}
-
-.racer__helmet {
-  position: absolute;
-  inset: 0;
-  border-radius: 50% 50% 44% 44%;
-  background:
-    linear-gradient(90deg, transparent 44%, rgba(255, 255, 255, 0.85) 44% 56%, transparent 56%) top / 100% 40% no-repeat,
-    radial-gradient(circle at 30% 25%, rgba(255, 255, 255, 0.55), transparent 35%),
-    var(--helmet);
-  box-shadow: inset 0 -8px 0 rgba(0, 0, 0, 0.2);
-  overflow: hidden;
-  transition: transform 0.4s var(--bounce);
-}
-
-.racer:hover .racer__helmet {
-  transform: rotate(-10deg);
-}
-
-.racer__visor {
-  position: absolute;
-  left: 18%;
-  right: 12%;
-  top: 44%;
-  height: 30%;
-  border-radius: 14px 18px 18px 14px;
-  background: var(--visor);
-  overflow: hidden;
-}
-
-.racer__visor::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.8) 45%, transparent 60%);
-  transform: translateX(-120%);
-  animation: shine 3s ease-in-out calc(var(--i) * 0.4s) infinite;
-}
-
-.racer__eyes {
-  position: absolute;
-  left: 34%;
-  top: 52%;
-  width: 34%;
-  height: 10px;
-  background:
-    radial-gradient(circle, #140a33 4px, transparent 5px) left / 10px 10px no-repeat,
-    radial-gradient(circle, #140a33 4px, transparent 5px) right / 10px 10px no-repeat;
-  animation: blink-eyes 4s ease-in-out calc(var(--i) * 0.7s) infinite;
-}
-
-.racer__emblem {
-  position: absolute;
-  right: -6px;
-  bottom: -4px;
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background: var(--bg);
-  border: 2px solid var(--line);
-  font-size: 1.1rem;
-  animation: wiggle 2.4s ease-in-out calc(var(--i) * 0.3s) infinite;
-}
-
-.racer__name {
-  font-family: var(--display);
-  font-weight: 400;
-  font-size: 1.25rem;
-}
-
-.racer__role {
-  font-weight: 900;
-  font-size: 0.82rem;
-  color: var(--helmet);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-}
-
-.racer__text {
-  color: var(--muted);
-  font-size: 0.92rem;
-  font-weight: 600;
-  line-height: 1.45;
-}
 
 /* Garage */
-.garage {
-  border-radius: 28px;
-  background: linear-gradient(180deg, var(--bg-3), var(--bg-2));
-  border: 1px solid var(--line);
-  overflow: hidden;
-}
-
-.garage__wrap {
-  display: grid;
-}
-
-.garage__stage {
-  position: relative;
-  display: grid;
-  place-items: center;
-  min-height: 230px;
-  padding: 2rem 1rem 3rem;
-  overflow: hidden;
-  isolation: isolate;
-}
-
-.garage__spot {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background:
-    radial-gradient(ellipse 60% 70% at 50% 0%, color-mix(in srgb, var(--paint) 45%, transparent), transparent 70%),
-    radial-gradient(circle at 50% 100%, rgba(255, 255, 255, 0.08), transparent 50%);
-  transition: background 0.4s;
-  animation: spot 4s ease-in-out infinite alternate;
-}
-
-.garage__floor {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 70px;
-  z-index: -1;
-  background:
-    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.06) 0 2px, transparent 2px 60px),
-    linear-gradient(180deg, transparent, rgba(0, 0, 0, 0.35));
-  transform: perspective(200px) rotateX(40deg);
-  transform-origin: bottom;
-  animation: floor 1s linear infinite;
-}
-
-.garage__kart {
-  width: min(320px, 88%);
-  animation: kart-idle 0.4s ease-in-out infinite alternate;
-}
-
-.garage__stage[data-pulse="0"] .garage__kart .kart {
-  animation: pulse-a 0.5s var(--bounce);
-}
-
-.garage__stage[data-pulse="1"] .garage__kart .kart {
-  animation: pulse-b 0.5s var(--bounce);
-}
-
-.garage__name {
-  position: absolute;
-  left: 50%;
-  bottom: 12px;
-  transform: translateX(-50%);
-  max-width: 90%;
-  padding: 0.25rem 0.8rem;
-  border-radius: 999px;
-  background: rgba(20, 10, 51, 0.8);
-  font-weight: 900;
-  font-size: 0.85rem;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.garage__panel {
-  display: grid;
-  gap: 1rem;
-  padding: 1.2rem var(--gutter) 1.4rem;
-  border-top: 1px solid var(--line);
-}
-
-.garage__group {
-  display: grid;
-  gap: 0.45rem;
-}
-
-.garage__legend {
-  font-size: 0.78rem;
-  font-weight: 900;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-  color: var(--muted);
-}
-
-.garage__swatches,
-.garage__options {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-
-.swatch {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  border: 3px solid rgba(255, 255, 255, 0.2);
-  background: var(--c);
-  box-shadow: inset 0 -5px 0 rgba(0, 0, 0, 0.2);
-  transition: transform 0.35s var(--bounce);
-}
-
-.swatch:hover {
-  transform: scale(1.12);
-}
-
-.swatch.is-on {
-  border-color: #fff;
-  transform: scale(1.15);
-  box-shadow:
-    0 0 0 3px var(--c),
-    0 0 20px var(--c);
-}
 
 .chip {
   min-height: 40px;
@@ -2466,14 +2216,6 @@ ol {
   border-radius: 10px;
   background: var(--grad);
   transition: width 0.6s var(--bounce);
-}
-
-.garage__random {
-  justify-self: start;
-}
-
-.garage__random:hover .icon {
-  transform: rotate(180deg);
 }
 
 .checklist {
@@ -3511,10 +3253,6 @@ ol {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
-  .crew__grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
   .footer__cols {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
@@ -3528,7 +3266,6 @@ ol {
     grid-column: 2;
     grid-row: 1 / span 2;
   }
-
 
   .road {
     height: 250px;
@@ -3558,20 +3295,6 @@ ol {
     grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
     align-items: center;
     gap: 4rem;
-  }
-
-  .garage__wrap {
-    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
-  }
-
-  .garage__stage {
-    min-height: 420px;
-  }
-
-  .garage__panel {
-    border-top: 0;
-    border-left: 1px solid var(--line);
-    padding: 1.8rem;
   }
 
   .specs,
@@ -5146,12 +4869,6 @@ ol {
 }
 
 /* Pilotes : 8 cartes */
-.crew__grid .racer:nth-child(n + 7) .racer__helmet {
-  background:
-    linear-gradient(90deg, transparent 44%, rgba(20, 10, 51, 0.5) 44% 56%, transparent 56%) top / 100% 40% no-repeat,
-    radial-gradient(circle at 30% 25%, rgba(255, 255, 255, 0.55), transparent 35%),
-    var(--helmet);
-}
 
 /* Innovations */
 .ideas {
@@ -5510,10 +5227,6 @@ ol {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
-  .crew__grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-
   .access__cols,
   .rules__list {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -5549,12 +5262,6 @@ ol {
 
   .phase::before {
     display: none;
-  }
-}
-
-@media (max-width: 559px) {
-  .crew__grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -5723,11 +5430,6 @@ ol {
 
 /* ===== Karts 3D ======================================================================== */
 
-/* Sans WebGL, un rendu du kart 3D tient la place. */
-.garage__kart:not(.is-3d) {
-  background: url("/assets/kart-3d.png") center / contain no-repeat;
-}
-
 .kart3d {
   display: block;
   width: 100%;
@@ -5768,26 +5470,6 @@ ol {
   display: none;
 }
 
-.garage__kart {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  animation: none;
-}
-
-.garage__canvas {
-  touch-action: pan-y;
-  cursor: grab;
-}
-
-.garage__canvas:active {
-  cursor: grabbing;
-}
-
-.garage__stage {
-  min-height: 300px;
-}
-
 .ctl__canvas {
   position: absolute;
   inset: 0;
@@ -5825,6 +5507,498 @@ ol {
 
 .nf__cone {
   z-index: 1;
+}
+
+/* ===== Vitrines : 50 pilotes, 50 karts, 50 circuits =================================== */
+
+.vitrine {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.vitrine__top {
+  display: grid;
+  border-radius: 28px;
+  background: linear-gradient(180deg, var(--bg-3), var(--bg-2));
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+
+.showroom {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  max-height: 72vh;
+  width: 100%;
+  background:
+    radial-gradient(ellipse 70% 55% at 50% 38%, rgba(255, 46, 136, 0.28), transparent 70%),
+    radial-gradient(ellipse 90% 40% at 50% 100%, rgba(47, 230, 255, 0.18), transparent 70%),
+    #0f0f13;
+  touch-action: pan-y;
+  cursor: grab;
+  overflow: hidden;
+}
+
+.showroom:active {
+  cursor: grabbing;
+}
+
+.showroom__canvas {
+  position: absolute;
+  inset: 0;
+}
+
+.showroom__hint {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  max-width: calc(100% - 24px);
+  margin: 0;
+  padding: 0.3rem 0.85rem;
+  border-radius: 999px;
+  background: rgba(20, 10, 51, 0.72);
+  font-size: 0.78rem;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  transform: translateX(-50%);
+  animation: hint-nudge 2.6s ease-in-out infinite;
+}
+
+@keyframes hint-nudge {
+  0%,
+  100% {
+    transform: translateX(-50%);
+  }
+
+  25% {
+    transform: translateX(calc(-50% - 8px));
+  }
+
+  75% {
+    transform: translateX(calc(-50% + 8px));
+  }
+}
+
+.vitrine__info {
+  display: grid;
+  align-content: start;
+  gap: 0.6rem;
+  padding: 1.1rem var(--gutter) 1.4rem;
+  min-width: 0;
+}
+
+.vitrine__num {
+  font-family: var(--display);
+  font-size: 0.85rem;
+  color: var(--pink);
+}
+
+.vitrine__name {
+  margin: 0;
+  font-family: var(--display);
+  font-size: clamp(1.6rem, 8vw, 2.6rem);
+  line-height: 1;
+  background: var(--grad);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  overflow-wrap: anywhere;
+  animation: name-pop 0.5s var(--bounce);
+}
+
+@keyframes name-pop {
+  from {
+    transform: scale(0.85) rotate(-3deg);
+    opacity: 0.4;
+  }
+}
+
+.vitrine__kind {
+  margin: 0;
+  color: var(--muted);
+  font-weight: 800;
+}
+
+.vitrine__class {
+  justify-self: start;
+}
+
+.vitrine__facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
+  gap: 0.6rem;
+  margin: 0.4rem 0 0;
+}
+
+.vitrine__facts div {
+  padding: 0.6rem 0.8rem;
+  border-radius: 14px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  min-width: 0;
+}
+
+.vitrine__facts dt {
+  font-size: 0.7rem;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+.vitrine__facts dd {
+  margin: 0.15rem 0 0;
+  font-weight: 900;
+  overflow-wrap: anywhere;
+}
+
+/* Filtres : une rangée qui défile au doigt, sans jamais élargir la page. */
+.filters {
+  display: flex;
+  gap: 0.5rem;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  padding: 0.2rem 0.1rem 0.4rem;
+  -webkit-mask-image: linear-gradient(90deg, #000 88%, transparent);
+  mask-image: linear-gradient(90deg, #000 88%, transparent);
+}
+
+.filters::-webkit-scrollbar {
+  display: none;
+}
+
+.filters .chip {
+  flex: none;
+  white-space: nowrap;
+}
+
+.roster {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+  gap: 0.55rem;
+}
+
+.roster__item {
+  --c: var(--pink);
+  display: grid;
+  justify-items: center;
+  gap: 0.15rem;
+  min-width: 0;
+  padding: 0.35rem 0.25rem 0.45rem;
+  border-radius: 18px;
+  border: 2px solid transparent;
+  background:
+    radial-gradient(circle at 50% 38%, color-mix(in srgb, var(--c) 55%, transparent), transparent 68%),
+    var(--card);
+  color: inherit;
+  cursor: pointer;
+  transition:
+    transform 0.35s var(--bounce),
+    border-color 0.3s,
+    box-shadow 0.3s;
+  animation: roster-in 0.5s var(--bounce) both;
+}
+
+.roster__item[hidden] {
+  display: none;
+}
+
+.roster__item:nth-child(4n + 2) {
+  animation-delay: 40ms;
+}
+
+.roster__item:nth-child(4n + 3) {
+  animation-delay: 80ms;
+}
+
+.roster__item:nth-child(4n) {
+  animation-delay: 120ms;
+}
+
+@keyframes roster-in {
+  from {
+    transform: scale(0.6) translateY(12px);
+    opacity: 0;
+  }
+}
+
+.roster__item:hover {
+  transform: translateY(-4px) rotate(-3deg);
+}
+
+.roster__item.is-on {
+  border-color: var(--c);
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--c) 35%, transparent),
+    0 8px 24px color-mix(in srgb, var(--c) 45%, transparent);
+  transform: scale(1.06);
+}
+
+.roster__img {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1 / 1;
+  object-fit: contain;
+  filter: drop-shadow(0 4px 4px rgba(0, 0, 0, 0.35));
+  transition: transform 0.4s var(--bounce);
+}
+
+.roster__item:hover .roster__img {
+  transform: scale(1.1);
+}
+
+.roster__item.is-on .roster__img {
+  animation: roster-bob 0.9s ease-in-out infinite alternate;
+}
+
+@keyframes roster-bob {
+  to {
+    transform: translateY(-4px) rotate(4deg);
+  }
+}
+
+.roster__name {
+  max-width: 100%;
+  font-size: 0.7rem;
+  font-weight: 900;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Circuits */
+.subhead {
+  margin: 3rem 0 1rem;
+}
+
+.subhead__title {
+  margin: 0;
+  font-family: var(--display);
+  font-size: clamp(1.35rem, 6vw, 2.2rem);
+  line-height: 1.1;
+}
+
+.subhead__lead {
+  margin: 0.5rem 0 0;
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.circuits {
+  display: grid;
+  gap: 0.8rem;
+  min-width: 0;
+}
+
+.circuits__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  gap: 0.8rem;
+}
+
+.circuit {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  align-items: center;
+  gap: 0.8rem;
+  padding: 0.75rem;
+  border-radius: 22px;
+  border: 1px solid var(--line);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--sky) 32%, var(--bg-2)), var(--bg-2) 70%);
+  transition:
+    transform 0.35s var(--bounce),
+    border-color 0.3s,
+    box-shadow 0.3s;
+  animation: roster-in 0.5s var(--bounce) both;
+}
+
+.circuit[hidden] {
+  display: none;
+}
+
+.circuit:hover {
+  transform: translateY(-3px);
+}
+
+.circuit.is-on {
+  border-color: var(--yellow);
+  box-shadow: 0 0 0 3px rgba(255, 210, 63, 0.3), 0 10px 30px rgba(255, 210, 63, 0.2);
+}
+
+.circuit__map {
+  width: 92px;
+  height: 92px;
+  border-radius: 18px;
+  background: radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--ground) 85%, #fff), var(--ground));
+  overflow: visible;
+}
+
+.circuit__edge,
+.circuit__road,
+.circuit__line {
+  fill: none;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.circuit__edge {
+  stroke: var(--curb);
+  stroke-width: 11;
+}
+
+.circuit__road {
+  stroke: #36324a;
+  stroke-width: 7;
+}
+
+.circuit__line {
+  stroke: var(--yellow);
+  stroke-width: 3;
+  stroke-dasharray: 8 92;
+  filter: drop-shadow(0 0 2px var(--yellow));
+  animation: lap-run 3.2s linear infinite;
+}
+
+.circuit:hover .circuit__line,
+.circuit.is-on .circuit__line {
+  animation-duration: 1.2s;
+}
+
+@keyframes lap-run {
+  to {
+    stroke-dashoffset: -100;
+  }
+}
+
+.circuit__start {
+  fill: #fff;
+  stroke: #1a0b2e;
+  stroke-width: 2;
+}
+
+.circuit__body {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.circuit__world {
+  font-size: 0.68rem;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+.circuit__name {
+  margin: 0;
+  font-family: var(--display);
+  font-size: 1rem;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.circuit__facts {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.circuit__stars {
+  color: var(--yellow);
+  letter-spacing: 0.1em;
+}
+
+.circuit__try {
+  justify-self: start;
+  min-height: 34px;
+  margin-top: 0.3rem;
+  padding: 0.25rem 0.8rem;
+  font-size: 0.8rem;
+}
+
+/* Le nom du circuit en piste, dans l'interface de la course. */
+.race__hud {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: start;
+  gap: 0.4rem;
+}
+
+.race__lap {
+  justify-self: start;
+}
+
+.race__track {
+  grid-column: 1 / -1;
+  justify-self: start;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.race__name {
+  color: var(--cyan);
+}
+
+/* Le monde des bonbons. */
+.world--candy {
+  --sky: linear-gradient(180deg, #ff8ad8, #ffe0f4);
+  --ground: #ffc0dc;
+  --orb: #fff;
+  --particle: #ff3d6e;
+}
+
+.world--candy .world__ground {
+  background: repeating-linear-gradient(90deg, #fff 0 14px, #ff3d6e 14px 28px);
+  border-radius: 50% 50% 0 0 / 30% 30% 0 0;
+}
+
+.world--candy .world__p {
+  width: 10px;
+  height: 10px;
+  background: radial-gradient(circle, #fff 0 30%, var(--particle) 32%);
+  animation-name: fall;
+}
+
+.world--candy .world__p:nth-child(odd) {
+  --particle: #2fe6ff;
+}
+
+@media (min-width: 720px) {
+  .roster {
+    grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+    gap: 0.7rem;
+  }
+
+  .showroom {
+    aspect-ratio: 16 / 10;
+  }
+}
+
+@media (min-width: 960px) {
+  .vitrine__top {
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  }
+
+  .showroom {
+    aspect-ratio: auto;
+    min-height: 440px;
+    max-height: none;
+    height: 100%;
+  }
+
+  .vitrine__info {
+    align-content: center;
+    padding: 1.6rem;
+  }
 }
 
 /* ----- Mouvement réduit --------------------------------------------------------------- */

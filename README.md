@@ -26,11 +26,11 @@ en 2D, avec énormément d'animations. Français · English · Español.
 | ♿ **Accessibilité** | profil de pilotage de référence (main gauche, assistance complète, accélération automatique), pilotage à un pouce, inversion des commandes, assistance à la conduite, accessibilité visuelle, cognitive et audio |
 | 🎮 **Manette interactive** | un îlot WebAssembly : un téléphone en paysage, la manette sous un seul pouce ; main gauche ou droite, inversion, accélération auto, taille des boutons, niveau d'assistance, et le kart réagit à chaque bouton |
 | 🌅 **Héros** | coucher de soleil rétro, étoiles, nuages, collines en parallaxe, kart qui roule avec flammes et fumée |
-| 🏁 **Course 2D en direct** | une mini‑course de cinq karts dessinée dans un `<canvas>` par Rust/WebAssembly : dérapages, étincelles, boîtes mystère, plaques turbo ; un appui déclenche un turbo |
-| 🎨 **Garage interactif** | un îlot WebAssembly : peinture, roues, carrosserie, aileron, effet, et les statistiques qui suivent |
+| 🏁 **Course 3D en direct** | une course de cinq karts en WebGL 2 (Rust/WebAssembly) sur l'un des 50 circuits, avec les décors de son monde : dérapages, étincelles, boîtes mystère, plaques turbo ; un appui déclenche un turbo |
+| 🦊 **50 pilotes** | 50 personnages cartoon originaux (45 espèces : renarde, robot, licorne, pieuvre, yéti…), chacun avec sa fiche (catégorie, statistiques, kart préféré, circuit fétiche) et sa vue 3D qu'on fait tourner au doigt |
+| 🛁 **50 karts** | 10 formes délirantes × 5 (classique, fusée, baignoire, banane, basket, hot-dog, théière, requin, buggy, soucoupe), roues et décorations variées, statistiques, vue 3D |
 | 🧨 **Objets** | quatre objets animés et les huit familles d'objets, lisibles sans le son |
-| 🗺️ **Huit univers** | îles tropicales, villes futuristes, forêts enchantées, montagnes enneigées, déserts, mondes fantastiques, zones industrielles, circuits aériens |
-| 🧑‍🚀 **Pilotes** | huit personnages originaux (Blaze, Nova, Rivet, Kumo, Pepper, Volta, Moss, Ziggy) |
+| 🗺️ **50 circuits dans 10 mondes** | îles tropicales, villes futuristes, forêts enchantées, montagnes enneigées, déserts, mondes fantastiques, zones industrielles, circuits aériens, royaume des bonbons, volcans ; chaque tracé est unique (mini-carte animée, longueur, difficulté) et « Essayer en 3D » y lance la course |
 | 🏆 **Modes, progression, innovations** | Grand Prix, Multijoueur, Contre-la-montre, Arène, Défis, Salons privés ; boutique cosmétique sans pay-to-win ; dix fonctionnalités originales |
 | 🛠️ **Fiche technique et objectifs V1** | iPhone/iPad et Android, paysage, Unity 6 (proposition actuelle), C#, 8 circuits, 8 personnages, 12 karts, 12 objets |
 | 🗺️ **Feuille de route et principes** | les six phases, du prototype aux stores, et les dix principes non négociables |
@@ -44,17 +44,17 @@ horizontal, vérifié de 320 à 1 280 px. Les animations respectent
 
 ## Le modèle 3D du kart (glTF)
 
-Le site affiche par défaut un kart modélisé en Rust (`src/kart3d.rs`). Pour un rendu
-réaliste, déposez un **modèle 3D professionnel** au format **GLB** dans
-`public/models/kart.glb` : il remplace automatiquement le kart dans le héros, le garage,
-la prévisualisation des commandes et la course. Rien d'autre à changer.
+Le site affiche les 50 karts cartoon modélisés en Rust (`src/toon.rs`). Facultatif :
+un **modèle 3D professionnel** au format **GLB** déposé dans `public/models/kart.glb`
+remplace automatiquement la carrosserie dans le héros, les vitrines, la
+prévisualisation des commandes et la course. Rien d'autre à changer.
 
 | | |
 |---|---|
 | Format | **GLB** (glTF 2.0 binaire), textures intégrées, matières PBR métal/rugosité |
 | Poids conseillé | 5 Mo maximum (10 Mo au plus), moins de 150 000 triangles, textures ≤ 2048 px |
 | Roues | les nœuds ou matières dont le nom contient `wheel`, `tire`, `roue`, `pneu`, `rim` ou `jante` tournent ; celles de l'avant braquent |
-| Peinture du garage | appliquée aux pièces dont le nom contient `paint`, `body`, `carrosserie`, `livery` ou `fairing` |
+| Peinture | appliquée aux pièces dont le nom contient `paint`, `body`, `carrosserie`, `livery` ou `fairing` |
 | Orientation | automatique (mis à 1,85 m, posé au sol, l'avant vers l'avant) ; s'il est à l'envers, ajoutez `public/models/kart.json` contenant `{"yaw": 180}` |
 | Droits | le modèle doit être original et autorisé pour un usage commercial (acheté ou commandé) |
 
@@ -70,8 +70,11 @@ Le lecteur glTF est écrit en Rust (`src/gltf.rs`) et testé sans navigateur.
 |---|---|
 | Serveur, pages, export statique | `src/server/` (une `paquets::App`, pages rendues par Active) |
 | Textes en trois langues | `src/i18n.rs` (une traduction oubliée ne compile pas) |
-| Îlot du garage | `src/islands.rs` (rendu par le serveur, hydraté dans le navigateur) |
-| Animations et course 2D | `src/client/` (Rust compilé en WebAssembly) |
+| Îlots (pilotes, karts, circuits, manette) | `src/islands.rs` (rendus par le serveur, hydratés dans le navigateur) |
+| Les 50 pilotes, 50 karts, 50 circuits | `src/roster.rs` (données, statistiques, tracés) |
+| Pilotes et karts 3D cartoon | `src/toon.rs` (générés en Rust, aucun fichier 3D) |
+| Animations, scènes 3D et course | `src/client/` (Rust compilé en WebAssembly) |
+| Vignettes des vitrines | `public/assets/roster/` (rendues depuis la scène 3D) |
 | Icônes, logo, kart SVG | `src/icons.rs` |
 | Styles et animations CSS | `public/site.css` |
 | Logo, icônes PWA, image Open Graph | `public/assets/` |
@@ -153,7 +156,8 @@ cargo test
 ## English
 
 The TURBIX showcase website, written **only in Rust** with Paquets: server-rendered
-pages in French, English and Spanish, a live 2D race and a kart garage in WebAssembly,
+pages in French, English and Spanish, 50 original cartoon racers, 50 karts and 50
+tracks across 10 worlds, all in 3D (WebGL 2 from Rust/WebAssembly), a live 3D race,
 dozens of CSS animations, an installable offline PWA and a complete footer. Mobile
 first, with no horizontal scrolling. Every green push is merged into `master`, then
 deployed to GitHub Pages (enable *Settings → Pages → Source: GitHub Actions* once) and
@@ -162,8 +166,8 @@ to Heroku with the `emk/rust` buildpack (add the `HEROKU_API_KEY` secret once).
 ## Español
 
 El sitio de presentación de TURBIX, escrito **solo en Rust** con Paquets: páginas en
-francés, inglés y español, una carrera 2D en directo y un garaje de karts en
-WebAssembly, decenas de animaciones CSS, una PWA instalable que funciona sin conexión y
+francés, inglés y español, 50 pilotos cartoon originales, 50 karts y 50 circuitos en
+10 mundos, todo en 3D (WebGL 2 desde Rust/WebAssembly), una carrera 3D en directo, decenas de animaciones CSS, una PWA instalable que funciona sin conexión y
 un pie de página completo. Pensado primero para el móvil, sin desplazamiento
 horizontal. Cada push en verde se fusiona en `master` y se despliega en GitHub Pages
 (activa una vez *Settings → Pages → Source: GitHub Actions*) y en Heroku con el

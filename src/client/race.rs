@@ -11,25 +11,31 @@ use paquets::scene::*;
 use wasm_bindgen::JsCast;
 use web_sys::HtmlElement;
 
-use super::three::{banners, daylight, on_screen, renderer, sky_dome, tire_wall, trees};
+use super::three::{banners, daylight, on_screen, props, renderer, sky_dome_tinted, tire_wall};
 use super::{all, document, on, reduced_motion};
-use crate::kart3d::{self, Builder, Kart, Look, textures};
+use crate::kart3d::{Builder, Kart, textures};
+use crate::{roster, toon};
 
 const SAMPLES: usize = 480;
 const LAPS: u32 = 3;
 /// La demi-largeur de la piste, en mètres.
 const ROAD: f32 = 3.4;
 
-/// Le tracé, une boucle en forme de haricot d'environ 80 × 50 m.
-fn track() -> Vec<Vector3> {
-    (0..SAMPLES)
-        .map(|i| {
-            let a = i as f32 / SAMPLES as f32 * TAU;
-            let x = 30.0 * a.cos() * (1.0 + 0.12 * (2.0 * a).sin());
-            let z = 17.0 * a.sin() * (1.0 + 0.16 * (3.0 * a).cos()) - 2.5 * (2.0 * a).cos();
-            Vector3::new(x, 0.0, z)
-        })
+/// Le tracé du circuit `circuit` (un des 50), en mètres.
+fn track(circuit: usize) -> Vec<Vector3> {
+    roster::layout(circuit, SAMPLES)
+        .into_iter()
+        .map(|(x, z)| Vector3::new(x, 0.0, z))
         .collect()
+}
+
+/// Mélange deux couleurs (`f` de 0 à 1 vers `b`).
+fn mix(a: u32, b: u32, f: f32) -> u32 {
+    let ch = |s: u32| {
+        let (x, y) = (((a >> s) & 0xff) as f32, ((b >> s) & 0xff) as f32);
+        ((x + (y - x) * f).round() as u32).min(255)
+    };
+    (ch(16) << 16) | (ch(8) << 8) | ch(0)
 }
 
 struct Racer {
@@ -54,6 +60,7 @@ struct Particle {
 }
 
 struct Race {
+    circuit: usize,
     scene: Scene,
     points: Vec<Vector3>,
     racers: Vec<Racer>,
@@ -71,20 +78,36 @@ struct Race {
 }
 
 impl Race {
-    fn new() -> Race {
+    fn new(circuit: usize) -> Race {
+        let circuit = circuit % 50;
+        let world = roster::CIRCUITS[circuit].world;
+        let palette = roster::PALETTES[world];
         let mut scene = Scene::new();
-        sky_dome(&mut scene, 140.0, Vector3::new(-0.6, 0.12, -1.0));
+        sky_dome_tinted(
+            &mut scene,
+            140.0,
+            Vector3::new(-0.6, 0.12, -1.0),
+            mix(0xffffff, palette.sky, 0.55),
+        );
         daylight(&mut scene, Vector3::new(20.0, 40.0, 14.0), 14.0);
         let tex = textures();
-        let points = track();
+        let points = track(circuit);
 
         // L'herbe, la piste, les vibreurs, la ligne centrale.
         let grass = scene.add(Mesh::new(
             BoxGeometry::new(160.0, 0.2, 120.0),
             MeshStandardMaterial::new()
-                .color(0xa8c29a)
+                .color(if world == 2 { 0xa8c29a } else { palette.ground })
                 .roughness(1.0)
-                .map(tex.grass.clone().repeat(60.0, 45.0)),
+                .emissive(if world == 7 { 0x404050 } else { 0x000000 })
+                .map(
+                    if world == 2 {
+                        tex.grass.clone()
+                    } else {
+                        tex.grain.clone()
+                    }
+                    .repeat(60.0, 45.0),
+                ),
         ));
         scene[grass].position.y = -0.1;
         scene[grass].receive_shadow = true;
@@ -93,14 +116,14 @@ impl Race {
         let id = scene.add(Mesh::new(
             road.build(),
             MeshStandardMaterial::new()
-                .color(0xffffff)
+                .color(mix(0xffffff, palette.road, 0.55))
                 .roughness(0.92)
                 .map(tex.asphalt.clone().repeat(0.25, 0.25))
                 .normal_map(tex.asphalt_normal.clone().repeat(0.25, 0.25))
                 .normal_scale(0.8, 0.8),
         ));
         scene[id].receive_shadow = true;
-        for (color, parity) in [(0xff3d3d, 0usize), (0xffffff, 1)] {
+        for (color, parity) in [(palette.curb, 0usize), (0xffffff, 1)] {
             let mut curb = Builder::new();
             for (a, b) in [(-ROAD - 0.7, -ROAD), (ROAD, ROAD + 0.7)] {
                 curb.ribbon(&points, a, b, 0.04, |i| (i / 4) % 2 == parity);
@@ -155,14 +178,31 @@ impl Race {
         scene[id].cast_shadow = true;
 
         // Le lac au milieu, les arbres et la tribune.
-        let lake = scene.add(Mesh::new(
-            CylinderGeometry::new(11.0, 11.0, 0.05, 48),
+        let lake = scene.add(Mesh::new(CylinderGeometry::new(8.0, 8.0, 0.05, 48), {
+            let (water, glow) = [
+                (0x2fd0e0, 0x000000),
+                (0xff2e88, 0x5a0a30),
+                (0x3a8ad0, 0x000000),
+                (0xd6f0ff, 0x101820),
+                (0x2fb8ff, 0x000000),
+                (0x9b5cff, 0x2a0a50),
+                (0x2a2a30, 0x000000),
+                (0xffffff, 0x303038),
+                (0x6a3a1a, 0x000000),
+                (0xff5a1a, 0xc02a00),
+            ][world];
             MeshStandardMaterial::new()
-                .color(0x2fb8ff)
+                .color(water)
+                .emissive(glow)
                 .roughness(0.15)
-                .metalness(0.2),
-        ));
+                .metalness(0.2)
+        }));
         scene[lake].scale = Vector3::new(1.0, 1.0, 0.42);
+        // Pas de lac si la piste passe trop près du centre.
+        let lake_free = points
+            .iter()
+            .all(|p| (p.x / (8.0 + ROAD + 1.5)).powi(2) + (p.z / (3.4 + ROAD + 1.5)).powi(2) > 1.0);
+        scene[lake].visible = lake_free;
         scene[lake].position.y = 0.02;
         let mut rng = 11u32;
         let mut random = move || {
@@ -180,14 +220,14 @@ impl Race {
                 .iter()
                 .step_by(4)
                 .any(|q| (*q - p).length() < ROAD + 4.5);
-            let in_lake = (x / 11.0).powi(2) + (z / 4.6).powi(2) < 1.3;
+            let in_lake = (x / 8.0).powi(2) + (z / 3.4).powi(2) < 1.3;
             if near || in_lake {
                 continue;
             }
             let size = 3.5 + random() * 4.0;
             spots.push((p, size, random() < 0.6));
         }
-        trees(&mut scene, &spots);
+        props(&mut scene, world, &spots, palette);
         // Des murs de pneus à l'extérieur des virages, des banderoles le long des droites.
         let mut wall = Vec::new();
         let mut boards = Vec::new();
@@ -291,70 +331,28 @@ impl Race {
             boxes.push((id, s, 0.0));
         }
 
-        // Les karts : le joueur (rose) et quatre rivaux.
+        // Les karts : le joueur et quatre rivaux, chacun avec son pilote.
         let racers = [
-            (
-                0xff2e88,
-                0.205,
-                0.0,
-                true,
-                Look {
-                    spoiler: 1,
-                    ..Look::default()
-                },
-            ),
-            (
-                0x2fb8ff,
-                0.2,
-                -1.6,
-                false,
-                Look {
-                    body: 2,
-                    spoiler: 2,
-                    ..Look::default()
-                },
-            ),
-            (
-                0xffd23f,
-                0.198,
-                1.6,
-                false,
-                Look {
-                    body: 1,
-                    wheels: 1,
-                    ..Look::default()
-                },
-            ),
-            (
-                0xc6ff3d,
-                0.196,
-                -0.6,
-                false,
-                Look {
-                    wheels: 2,
-                    spoiler: 1,
-                    ..Look::default()
-                },
-            ),
-            (
-                0x9b5cff,
-                0.194,
-                0.9,
-                false,
-                Look {
-                    body: 2,
-                    ..Look::default()
-                },
-            ),
+            (0.205, 0.0),
+            (0.2, -1.6),
+            (0.198, 1.6),
+            (0.196, -0.6),
+            (0.194, 0.9),
         ]
         .into_iter()
         .enumerate()
-        .map(|(i, (color, speed, lane, player, look))| {
-            let kart = kart3d::build(&mut scene, color, look, if player { 16 } else { 10 });
+        .map(|(i, (speed, lane))| {
+            let player = i == 0;
+            let kart = toon::build(
+                &mut scene,
+                (circuit * 3 + i * 11) % 50,
+                (circuit * 7 + i * 9) % 50,
+                if player { 14 } else { 10 },
+            );
             Racer {
                 kart,
                 s: -(i as f32) * 0.012,
-                speed: speed * 0.62,
+                speed: speed * 125.0 / (roster::length(circuit) / 8.0),
                 lane,
                 phase: i as f32 * 1.7,
                 player,
@@ -386,6 +384,7 @@ impl Race {
             .collect();
 
         Race {
+            circuit,
             scene,
             points,
             racers,
@@ -576,7 +575,7 @@ impl Race {
             let at = p + side * r.lane;
             let heading = Vector3::new(a.cos(), 0.0, a.sin());
             let wanted = at - heading * 4.6 + Vector3::new(0.0, 1.7, 0.0);
-            self.cam_pos = self.cam_pos.lerp(wanted, (dt * 3.0).min(1.0));
+            self.cam_pos = self.cam_pos.lerp(wanted, (dt * 7.0).min(1.0));
             self.camera.position = self.cam_pos;
             self.camera
                 .look_at(at + heading * 3.0 + Vector3::new(0.0, 0.8, 0.0));
@@ -617,7 +616,15 @@ pub fn init() {
     if let Some(frame) = &frame {
         let _ = frame.class_list().add_1("is-live");
     }
-    let race = Rc::new(RefCell::new(Race::new()));
+    let chosen = |frame: &Option<HtmlElement>| {
+        frame
+            .as_ref()
+            .and_then(|f| f.get_attribute("data-circuit"))
+            .and_then(|c| c.parse::<usize>().ok())
+            .unwrap_or(0)
+    };
+    let race = Rc::new(RefCell::new(Race::new(chosen(&frame))));
+    let name_el = all(".race__name").into_iter().next();
     let lap_label = frame
         .as_ref()
         .and_then(|f| f.get_attribute("data-lap"))
@@ -655,6 +662,16 @@ pub fn init() {
         }
         let dt = last.map_or(0.016, |l| ((now - l) / 1000.0).clamp(0.0, 0.05)) as f32;
         last = Some(now);
+        // Un autre circuit a été choisi : la course recommence dessus.
+        let wanted = chosen(&frame);
+        if race.borrow().circuit != wanted {
+            *race.borrow_mut() = Race::new(wanted);
+            race.borrow_mut().step(0.016);
+            if let Some(el) = &name_el {
+                el.set_text_content(Some(roster::CIRCUITS[wanted].name));
+            }
+            shown = (0, 0);
+        }
         let mut r = race.borrow_mut();
         if !still {
             r.step(dt);
@@ -672,4 +689,12 @@ pub fn init() {
         }
     });
     std::mem::forget(looping);
+}
+
+/// Fait rouler la course sur le circuit `index` et l'amène à l'écran.
+pub fn select(index: usize) {
+    if let Some(frame) = all(".race__frame").into_iter().next() {
+        let _ = frame.set_attribute("data-circuit", &index.to_string());
+        frame.scroll_into_view();
+    }
 }

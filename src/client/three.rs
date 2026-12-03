@@ -4,7 +4,7 @@
 //! dessine que lorsqu'elle est à l'écran.
 
 use std::cell::Cell;
-use std::f32::consts::{FRAC_PI_2, PI};
+use std::f32::consts::PI;
 use std::rc::Rc;
 
 use paquets::scene::*;
@@ -13,12 +13,13 @@ use wasm_bindgen::prelude::*;
 use web_sys::{Element, HtmlElement, IntersectionObserver, IntersectionObserverEntry};
 
 use super::{all, reduced_motion};
-use crate::kart3d::{self, Builder, Look, textures, v};
+use crate::kart3d::{self, Builder, textures, v};
+use crate::toon;
 
 pub fn init() {
     for canvas in all(".kart3d") {
         match canvas.get_attribute("data-scene").as_deref() {
-            Some("garage") => garage(&canvas),
+            Some("showroom") => showroom(&canvas),
             Some("hero") => hero(&canvas),
             Some("controls") => controls(&canvas),
             _ => {}
@@ -111,17 +112,21 @@ fn studio(scene: &mut Scene) {
 
 /// Un dôme de ciel (coucher de soleil) de rayon `radius`, avec son soleil bas.
 pub fn sky_dome(scene: &mut Scene, radius: f32, sun_dir: Vector3) {
+    sky_dome_tinted(scene, radius, sun_dir, 0xffffff);
+}
+
+/// Le même dôme, teinté de `tint` (l'ambiance d'un monde).
+pub fn sky_dome_tinted(scene: &mut Scene, radius: f32, sun_dir: Vector3, tint: u32) {
     let tex = textures();
     let mut dome = Builder::new();
     dome.sphere(Vector3::ZERO, radius, v(1.0, 1.0, 1.0), 32);
-    let id = scene.add(Mesh::new(
+    scene.add(Mesh::new(
         dome.build(),
         MeshBasicMaterial::new()
-            .color(0xffffff)
+            .color(tint)
             .map(tex.sky.clone())
             .side(Side::Back),
     ));
-    let _ = id;
     let sun = sun_dir.normalize() * (radius * 0.92);
     let mut disc = Builder::new();
     disc.sphere(sun, radius * 0.035, v(1.0, 1.0, 1.0), 16);
@@ -211,6 +216,238 @@ pub fn trees(scene: &mut Scene, spots: &[(Vector3, f32, bool)]) -> Vec<ObjectId>
     ids
 }
 
+/// Les décors d'un monde de cartoon aux positions données (position, taille, variante) :
+/// palmiers, piliers néon, forêt, sapins enneigés, cactus, champignons géants, usine,
+/// nuages, sucres d'orge ou rochers de lave.
+pub fn props(
+    scene: &mut Scene,
+    world: usize,
+    spots: &[(Vector3, f32, bool)],
+    palette: crate::roster::Palette,
+) -> Vec<ObjectId> {
+    if world == 2 {
+        return trees(scene, spots);
+    }
+    let up = |y: f32| v(0.0, y, 0.0);
+    let one = v(1.0, 1.0, 1.0);
+    let mut a = Builder::new();
+    let mut b = Builder::new();
+    let mut c = Builder::new();
+    for (k, &(p, size, alt)) in spots.iter().enumerate() {
+        let s = size * 0.8;
+        let w = (k as f32 * 2.3).sin();
+        match world {
+            // Palmiers penchés et leurs palmes.
+            0 => {
+                let top = p + v(0.6 * w * s * 0.3, s * 1.1, 0.4 * s * 0.2);
+                b.pipe(
+                    &[p, p + v(0.1 * w * s, s * 0.55, 0.0), top],
+                    &[0.12 * s, 0.09 * s, 0.07 * s],
+                    8,
+                );
+                for f in 0..6 {
+                    let ang = f as f32 / 6.0 * std::f32::consts::TAU + w;
+                    let dir = v(ang.cos(), 0.0, ang.sin());
+                    a.pipe(
+                        &[
+                            top,
+                            top + dir * (0.45 * s) + up(0.12 * s),
+                            top + dir * (0.85 * s) - up(0.15 * s),
+                        ],
+                        &[0.05 * s, 0.13 * s, 0.02 * s],
+                        6,
+                    );
+                }
+                if alt {
+                    c.sphere(top - up(0.08 * s), 0.09 * s, one, 8);
+                }
+            }
+            // Piliers et anneaux néon.
+            1 => {
+                b.tube(p, p + up(s * 1.4), 0.12 * s, 8);
+                for r in 0..3 {
+                    let y = s * (0.4 + r as f32 * 0.4);
+                    if alt { &mut a } else { &mut c }.pipe(
+                        &(0..=20)
+                            .map(|q| {
+                                let t = q as f32 / 20.0 * std::f32::consts::TAU;
+                                p + v(t.cos() * 0.35 * s, y, t.sin() * 0.35 * s)
+                            })
+                            .collect::<Vec<_>>(),
+                        &[0.04 * s; 21],
+                        6,
+                    );
+                }
+            }
+            // Sapins enneigés.
+            3 => {
+                b.tube(p, p + up(s * 0.3), 0.08 * s, 6);
+                for layer in 0..3 {
+                    let y = s * (0.25 + layer as f32 * 0.28);
+                    let r = s * (0.5 - layer as f32 * 0.12);
+                    a.pipe(&[p + up(y), p + up(y + s * 0.45)], &[r, 0.01], 10);
+                    c.pipe(
+                        &[p + up(y + s * 0.26), p + up(y + s * 0.46)],
+                        &[r * 0.45, 0.01],
+                        10,
+                    );
+                }
+            }
+            // Cactus à bras et rochers ronds.
+            4 => {
+                if alt {
+                    a.pipe(&[p, p + up(s * 1.2)], &[0.18 * s, 0.16 * s], 10);
+                    a.sphere(p + up(s * 1.2), 0.16 * s, one, 10);
+                    for side in [-1.0f32, 1.0] {
+                        let h = s * (0.5 + 0.15 * side * w);
+                        let base = p + up(h);
+                        let elbow = base + v(side * 0.4 * s, 0.0, 0.0);
+                        a.pipe(&[base, elbow, elbow + up(0.35 * s)], &[0.11 * s; 3], 8);
+                        a.sphere(elbow + up(0.35 * s), 0.11 * s, one, 8);
+                    }
+                    c.sphere(p + up(s * 1.36), 0.07 * s, one, 8);
+                } else {
+                    b.sphere(p, 0.5 * s, v(1.3, 0.7, 1.0), 10);
+                }
+            }
+            // Champignons géants à pois.
+            5 => {
+                c.pipe(&[p, p + up(s * 0.8)], &[0.16 * s, 0.13 * s], 10);
+                let cap = p + up(s * 0.8);
+                if alt { &mut a } else { &mut b }.patch(
+                    cap,
+                    0.6 * s,
+                    v(1.0, 0.65, 1.0),
+                    (-std::f32::consts::PI, std::f32::consts::PI),
+                    (0.0, 1.75),
+                    0.06 * s,
+                    14,
+                );
+                for d in 0..5 {
+                    let ang = d as f32 * 1.26 + w;
+                    c.sphere(
+                        cap + v(ang.cos() * 0.38 * s, 0.26 * s, ang.sin() * 0.38 * s),
+                        0.08 * s,
+                        v(1.0, 0.5, 1.0),
+                        6,
+                    );
+                }
+            }
+            // Caisses, bidons et cheminées.
+            6 => {
+                if alt {
+                    a.cuboid(p + up(0.3 * s), v(0.3 * s, 0.3 * s, 0.3 * s), w * 0.4);
+                    a.cuboid(
+                        p + v(0.2 * s, 0.85 * s, 0.0),
+                        v(0.25 * s, 0.25 * s, 0.25 * s),
+                        -w,
+                    );
+                } else {
+                    b.tube(p, p + up(0.6 * s), 0.22 * s, 12);
+                    c.pipe(
+                        &[p + v(0.6 * s, 0.0, 0.0), p + v(0.6 * s, 1.8 * s, 0.0)],
+                        &[0.2 * s, 0.14 * s],
+                        10,
+                    );
+                }
+            }
+            // Nuages flottants et étoiles dorées.
+            7 => {
+                let base = p + up(s * (0.3 + 0.2 * w));
+                for (dx, dy, r) in [
+                    (-0.4, 0.0, 0.35),
+                    (0.0, 0.12, 0.45),
+                    (0.4, 0.0, 0.32),
+                    (0.15, -0.05, 0.3),
+                ] {
+                    a.sphere(base + v(dx * s, dy * s, 0.0), r * s, v(1.0, 0.8, 1.0), 10);
+                }
+                if alt {
+                    b.sphere(base + up(0.8 * s), 0.12 * s, one, 6);
+                }
+            }
+            // Sucettes, sucres d'orge et bonbons.
+            8 => {
+                if alt {
+                    c.tube(p, p + up(1.1 * s), 0.04 * s, 6);
+                    let head = p + up(1.3 * s);
+                    a.sphere(head, 0.35 * s, v(1.0, 1.0, 0.35), 16);
+                    b.sphere(head + v(0.0, 0.0, 0.05 * s), 0.22 * s, v(1.0, 1.0, 0.4), 12);
+                } else {
+                    let path: Vec<Vector3> = (0..=10)
+                        .map(|q| {
+                            let t = q as f32 / 10.0;
+                            if t < 0.7 {
+                                p + up(t / 0.7 * 1.1 * s)
+                            } else {
+                                let ang = (t - 0.7) / 0.3 * std::f32::consts::PI;
+                                p + v(
+                                    (1.0 - ang.cos()) * 0.2 * s,
+                                    1.1 * s + ang.sin() * 0.25 * s,
+                                    0.0,
+                                )
+                            }
+                        })
+                        .collect();
+                    a.pipe(&path, &[0.08 * s; 11], 8);
+                    b.sphere(
+                        p + v(0.5 * s, 0.2 * s, 0.3 * s),
+                        0.22 * s,
+                        v(1.0, 0.8, 1.0),
+                        10,
+                    );
+                }
+            }
+            // Rochers sombres et cônes de lave.
+            _ => {
+                if alt {
+                    a.sphere(p, 0.5 * s, v(1.2, 0.8, 1.0), 7);
+                } else {
+                    a.pipe(&[p, p + up(0.9 * s)], &[0.55 * s, 0.12 * s], 9);
+                    c.sphere(p + up(0.92 * s), 0.14 * s, one, 8);
+                }
+            }
+        }
+    }
+    let third = match world {
+        3 | 7 => 0xffffff,
+        5 => 0xfff6e6,
+        8 => 0xf4f0ff,
+        6 => 0x5a5a62,
+        9 => 0xff6a1a,
+        _ => palette.prop2,
+    };
+    let glow = |c: u32| if matches!(world, 1 | 9) { c } else { 0x000000 };
+    let mut ids = Vec::new();
+    for (builder, color, emissive) in [
+        (a, palette.prop, glow(palette.prop)),
+        (
+            b,
+            palette.prop2,
+            if world == 1 {
+                0x000000
+            } else {
+                glow(palette.prop2)
+            },
+        ),
+        (c, third, glow(third)),
+    ] {
+        if builder.is_empty() {
+            continue;
+        }
+        let id = scene.add(Mesh::new(
+            builder.build(),
+            MeshStandardMaterial::new()
+                .color(color)
+                .emissive(emissive)
+                .roughness(0.55),
+        ));
+        scene[id].cast_shadow = true;
+        ids.push(id);
+    }
+    ids
+}
+
 /// Un mur de pneus empilés (trois de haut) le long de points donnés.
 pub fn tire_wall(scene: &mut Scene, spots: &[Vector3]) -> ObjectId {
     let mut rubber = Builder::new();
@@ -277,10 +514,6 @@ pub fn banners(scene: &mut Scene, spots: &[(Vector3, f32)]) -> Vec<ObjectId> {
         ids.push(board);
     }
     ids
-}
-
-fn hex_of(value: &str) -> Option<u32> {
-    u32::from_str_radix(value.trim().trim_start_matches('#'), 16).ok()
 }
 
 fn attr_usize(el: &Element, name: &str) -> usize {
@@ -379,8 +612,8 @@ pub fn drive(scene: &mut Scene, asphalt: ObjectId, marks: &[ObjectId], dx: f32, 
 /// Le garage : un studio photo, le kart sur un sol brillant ; on le fait tourner au
 /// doigt, et il suit les choix de l'îlot (attributs `data-*` et `--paint` de
 /// `.garage__stage`).
-fn garage(canvas: &HtmlElement) {
-    let Some(stage) = canvas.closest(".garage__stage").ok().flatten() else {
+fn showroom(canvas: &HtmlElement) {
+    let Some(stage) = canvas.closest(".showroom").ok().flatten() else {
         return;
     };
     let Some(mut renderer) = renderer(canvas) else {
@@ -400,93 +633,77 @@ fn garage(canvas: &HtmlElement) {
     ));
     scene[floor].position.y = -0.01;
     scene[floor].receive_shadow = true;
-    let ring = scene.add(Mesh::new(
-        TorusGeometry::new(1.45, 0.008, 6, 128),
-        MeshBasicMaterial::new()
-            .color(0xff2e88)
-            .transparent(true)
-            .opacity(0.0),
-    ));
-    scene[ring].rotation.x = FRAC_PI_2;
-    scene[ring].position.y = 0.003;
-    // `#kart-poster` : le kart seul, pour en faire une image (partage, secours sans WebGL).
+    // `#kart-poster` : le kart seul sur fond transparent (vignettes, partage, secours).
     let poster = super::window()
         .location()
         .hash()
         .is_ok_and(|h| h == "#kart-poster");
     if poster {
         scene[floor].visible = false;
-        scene[ring].visible = false;
         scene.background = None;
     }
 
-    let mut kart = kart3d::build(&mut scene, 0xff3d3d, Look::default(), 24);
-
-    // Le cadrage s'adapte à la forme de la toile à chaque image (voir plus bas).
-    let back = if poster { 1.25 } else { 1.12 };
     let mut camera = PerspectiveCamera::new(26.0, 0.0, 0.05, 60.0);
-    camera.position.set(2.6 * back, 1.1 * back, 2.9 * back);
     let mut controls = OrbitControls::new(canvas);
-    controls.target = Vector3::new(0.08, 0.32, 0.0);
     controls.enable_zoom = false;
     controls.enable_pan = false;
     controls.enable_damping = true;
     controls.auto_rotate = !reduced_motion() && !poster;
-    controls.auto_rotate_speed = 1.2;
+    controls.auto_rotate_speed = 1.4;
     controls.min_polar_angle = 0.7;
     controls.max_polar_angle = 1.5;
 
     let visible = on_screen(canvas);
     let still = reduced_motion() || poster;
-    let mut paint = 0u32;
-    let mut pulse = String::new();
+    let mut shown = (usize::MAX, usize::MAX, String::new());
+    let mut kart: Option<kart3d::Kart> = None;
     let mut pop = 0.0f32;
     let looping = animation_loop(move |time| {
         if !visible.get() {
             return;
         }
         let t = time as f32 / 1000.0;
-        // Les choix de l'îlot.
-        let look = Look {
-            body: attr_usize(&stage, "data-body"),
-            wheels: attr_usize(&stage, "data-wheels"),
-            spoiler: attr_usize(&stage, "data-spoiler"),
-            fx: attr_usize(&stage, "data-fx"),
-        };
-        kart.set_look(&mut scene, look);
-        let color = stage
-            .dyn_ref::<HtmlElement>()
-            .and_then(|s| s.style().get_property_value("--paint").ok())
-            .and_then(|v| hex_of(&v))
-            .unwrap_or(0xff3d3d);
-        if color != paint {
-            kart.set_paint(&mut scene, color);
-            if let Some(mesh) = scene[ring].mesh_mut() {
-                mesh.material.surface_mut().color = color.into();
+        // Le choix de l'îlot : un pilote (dans son kart préféré) ou un kart.
+        let wanted = (
+            attr_usize(&stage, "data-kart") % 50,
+            attr_usize(&stage, "data-character") % 50,
+            stage.get_attribute("data-mode").unwrap_or_default(),
+        );
+        if wanted != shown {
+            if let Some(old) = kart.take() {
+                scene.remove(old.root);
             }
-            paint = color;
-        }
-        let now = stage.get_attribute("data-pulse").unwrap_or_default();
-        if now != pulse {
-            if !pulse.is_empty() {
+            let k = toon::build(&mut scene, wanted.0, wanted.1, 24);
+            k.set_fx_visible(&mut scene, false);
+            kart = Some(k);
+            // Le cadrage : le pilote de près, le kart en entier.
+            let pilot = wanted.2 == "character";
+            let back = if poster { 1.2 } else { 1.0 };
+            if pilot {
+                controls.target = Vector3::new(-0.15, 0.72, 0.0);
+                camera.position.set(2.2 * back, 1.25 * back, 2.0 * back);
+            } else {
+                controls.target = Vector3::new(0.05, 0.45, 0.0);
+                camera.position.set(2.9 * back, 1.3 * back, 3.2 * back);
+            }
+            if shown.0 != usize::MAX {
                 pop = 1.0;
             }
-            pulse = now;
+            shown = wanted;
         }
         pop = (pop - 0.035).max(0.0);
-        // Moteur au ralenti : le châssis vibre à peine ; un choix le fait sautiller.
-        let idle = if still {
-            0.0
-        } else {
-            (t * 55.0).sin() * 0.0015
-        };
-        let jump = (pop * PI).sin() * 0.06;
-        scene[kart.body].position.y = idle + jump * 0.4;
-        scene[kart.root].position.y = jump;
-        kart.steer(&mut scene, if still { 0.2 } else { (t * 0.7).sin() * 0.3 });
-        kart.set_fx_visible(&mut scene, !poster);
-        kart.animate_fx(&mut scene, t);
-        // Le kart doit tenir en largeur : sur une toile étroite (téléphone), le champ
+        if let Some(k) = &kart {
+            // Moteur au ralenti : le châssis vibre à peine ; un choix le fait sautiller.
+            let idle = if still { 0.0 } else { (t * 55.0).sin() * 0.002 };
+            let jump = (pop * PI).sin() * 0.08;
+            scene[k.body].position.y = idle;
+            scene[k.root].position.y = jump;
+            if !still {
+                scene[k.driver].rotation.y = (t * 0.9).sin() * 0.06;
+            }
+            k.steer(&mut scene, if still { 0.2 } else { (t * 0.7).sin() * 0.3 });
+        }
+        // Le sujet doit tenir en largeur : sur une toile étroite (téléphone), le champ
         // vertical s'ouvre pour garder 40° à l'horizontale.
         let aspect = renderer.aspect().max(0.2);
         let horizontal = 40.0f32.to_radians();
@@ -545,19 +762,9 @@ fn hero(canvas: &HtmlElement) {
     ));
     scene[far].position.set(0.0, -0.12, -50.0);
 
-    let mut hero = kart3d::build(&mut scene, 0xff2e88, Look::default(), 20);
-    let rival = kart3d::build(
-        &mut scene,
-        0x2fb8ff,
-        Look {
-            body: 2,
-            spoiler: 1,
-            ..Look::default()
-        },
-        12,
-    );
+    let hero = toon::build(&mut scene, 0, 0, 20);
+    let rival = toon::build(&mut scene, 35, 1, 12);
     scene[rival.root].position.z = -1.5;
-    hero.set_look(&mut scene, Look::default());
     hero.set_fx_visible(&mut scene, false);
     rival.set_fx_visible(&mut scene, false);
 
@@ -642,7 +849,7 @@ fn controls(canvas: &HtmlElement) {
         scene[g].position.set(i as f32 * 1.6 - 1.0, 0.01, 0.0);
         guide.push(g);
     }
-    let kart = kart3d::build(&mut scene, 0xff2e88, Look::default(), 16);
+    let kart = toon::build(&mut scene, 0, 0, 16);
     // Une boîte d'objet qui s'envole quand on touche « Objet ».
     let gift = scene.add(Mesh::new(
         BoxGeometry::new(0.25, 0.25, 0.25),
