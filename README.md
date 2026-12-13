@@ -11,7 +11,7 @@ entièrement jouable à une seule main.
 Écrit **uniquement en Rust** avec [Paquets](https://github.com/maxlestage/Paquets),
 en 2D, avec énormément d'animations. Français · English · Español.
 
-[Site sur Heroku](https://turbix-4c794125346e.herokuapp.com/) ·
+[Site sur Render](https://turbix.onrender.com/) ·
 [Site sur GitHub Pages](https://maxlestage.github.io/TURBIX/)
 
 </div>
